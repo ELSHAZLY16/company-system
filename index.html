@@ -15266,7 +15266,7 @@ function getBatchSourceInfo(product, sourceMap) {
                 if(qty <= 0) { skipped++; continue; }
 
                 const priceData = priceMap.get(String(item.barcode));
-                const cost  = priceData?.costPrice || '';
+                const cost  = (window.sheetCostOf?window.sheetCostOf(priceData):priceData?.costPrice) || '';
                 const price = priceData?.sellPrice || '';
 
                 const existing = ArchiveService._findMatchingProductBatch(State.products, item.barcode, branch, item.expire);
@@ -15323,7 +15323,7 @@ function getBatchSourceInfo(product, sourceMap) {
       State.products.forEach(p => {
         const found = baz.get(String(p.barcode));
         if(!found) return;
-        const newCost  = found.costPrice || 0;
+        const newCost  = (window.sheetCostOf?window.sheetCostOf(found):found.costPrice) || 0;
         const newPrice = found.sellPrice || 0;
         if(!newCost && !newPrice) return;
         // تحديث فقط لو في فرق
@@ -18543,7 +18543,7 @@ async save(){
 
     for(const g of groupedItems.values()) {
       const priceData = window.S?.getBaz?.()?.get(String(g.barcode));
-      const cost=priceData?.costPrice??'';const price=priceData?.sellPrice??'';
+      const cost=(priceData?(window.sheetCostOf?window.sheetCostOf(priceData):priceData.costPrice):'')??'';const price=priceData?.sellPrice??'';
       const existing=ArchiveService._findMatchingProductBatch(State.products,g.barcode,transferBranch,g.expire);
       if(existing) {
         const transferIds=[...new Set([...(Array.isArray(existing.transferIds)?existing.transferIds.map(String):[]),...(existing.transferId?[String(existing.transferId)]:[]),String(transferId)])];
@@ -21529,39 +21529,59 @@ const PriceSheetService = (() => {
      An entry only wins when it was synced AFTER the sheet version was uploaded, so a newer manual upload
      automatically supersedes older live data. Cairo is never touched. */
   async function applyLive(data){
-    try{
-      const m = await db.ref('priceLive/meta').once('value');
-      const meta = m.val();
-      if(!meta || !data || !data.baz) return;
-      let obj = null;
-      const cl = await idbGet('live');
-      if(cl && cl.s && cl.s === meta.syncedAt && cl.obj) obj = cl.obj;
-      else { const o = await db.ref('priceLive/baz').once('value'); obj = o.val(); if(obj) idbSet('live',{ s:meta.syncedAt, obj }); }
-      if(!obj) return;
-      const upAt = Number(data.meta && data.meta.uploadedAt) || 0;
-      let applied = 0;
-      Object.keys(obj).forEach(k=>{
-        const e = obj[k]; if(!e) return;
-        const bc = normalizeBarcode(e.bc || k); if(!bc) return;
-        if((Number(e.at)||0) <= upAt) return;
-        const prev = data.baz.get(bc) || {};
-        data.baz.set(bc, {
-          barcode:bc,
-          name:String(e.n || prev.name || 'غير معلوم') + (e.u==='box' ? ' — علبة ' + (Number(e.f)||'') + ' قطعة' : ''),
-          unit:(e.u==='box' ? 'box' : 'pcs'), factor:(e.u==='box' ? (Number(e.f)||0) : 1), piecePrice:(e.u==='box' ? (Number(e.ps)||0) : 0), calcBox:(e.u==='box' && e.calc ? true : false), offer:(e.u==='box' && e.oid ? {id:String(e.oid),name:String(e.on||''),cb:String(e.cb||''),ob:String(e.ob||''),ca:String(e.ca||''),om:String(e.om||''),vf:String(e.vf||''),vt:String(e.vt||'')} : null),
-          sellPrice:Number(e.s)||0,
-          costPrice:prev.costPrice||0,
-          vendorCode:prev.vendorCode||'', vendorName:prev.vendorName||'',
-          modifiedBy:String(e.mb || ''),
-          dateOfPrice:prev.dateOfPrice||null,
-          modifiedAt:parseDate(e.ma),
-          source:(e.u==='box' ? (e.calc ? 'علبة — محسوبة من سعر القطعة (AX)' : 'علبة — سعر العرض (AX)') : 'بورسعيد (AX)'), live:true
+    if(!data) return;
+    /* Bazar (company aps -> priceLive/baz) and Cairo (company allo -> priceLive/cai). Each overlays sell price + AX cost price on its own map.
+       costPrice becomes the AX cost shown on the prices page; the Excel-sheet cost is kept in sheetCost (used by product sync / forms). */
+    const jobs = [
+      { map:'baz', node:'priceLive/baz', metaPath:'priceLive/meta',    idb:'live',    src:'بورسعيد (AX)' },
+      { map:'cai', node:'priceLive/cai', metaPath:'priceLive/metaCai', idb:'liveCai', src:'القاهرة (AX)' }
+    ];
+    for(const j of jobs){
+      try{
+        const target = data[j.map];
+        if(!target) continue;
+        const m = await db.ref(j.metaPath).once('value');
+        const meta = m.val();
+        if(!meta) continue;
+        let obj = null;
+        const cl = await idbGet(j.idb);
+        if(cl && cl.s && cl.s === meta.syncedAt && cl.obj) obj = cl.obj;
+        else { const o = await db.ref(j.node).once('value'); obj = o.val(); if(obj) idbSet(j.idb,{ s:meta.syncedAt, obj }); }
+        if(!obj) continue;
+        const upAt = Number(data.meta && data.meta.uploadedAt) || 0;
+        let applied = 0, costApplied = 0;
+        Object.keys(obj).forEach(k=>{
+          const e = obj[k]; if(!e) return;
+          const bc = normalizeBarcode(e.bc || k); if(!bc) return;
+          if((Number(e.at)||0) <= upAt) return;
+          const prev = target.get(bc) || {};
+          const axCost = Number(e.c)||0;
+          if(axCost>0) costApplied++;
+          target.set(bc, {
+            barcode:bc,
+            name:String(e.n || prev.name || 'غير معلوم') + (e.u==='box' ? ' — علبة ' + (Number(e.f)||'') + ' قطعة' : ''),
+            unit:(e.u==='box' ? 'box' : 'pcs'), factor:(e.u==='box' ? (Number(e.f)||0) : 1), piecePrice:(e.u==='box' ? (Number(e.ps)||0) : 0), calcBox:(e.u==='box' && e.calc ? true : false), offer:(e.u==='box' && e.oid ? {id:String(e.oid),name:String(e.on||''),cb:String(e.cb||''),ob:String(e.ob||''),ca:String(e.ca||''),om:String(e.om||''),vf:String(e.vf||''),vt:String(e.vt||'')} : null),
+            sellPrice:Number(e.s)||0,
+            costPrice:(axCost>0 ? axCost : (prev.costPrice||0)),
+            sheetCost:(prev.sheetCost!==undefined ? prev.sheetCost : (prev.costPrice||0)),
+            costLive:(axCost>0),
+            vendorCode:prev.vendorCode||'', vendorName:prev.vendorName||'',
+            modifiedBy:String(e.mb || ''),
+            dateOfPrice:prev.dateOfPrice||null,
+            modifiedAt:parseDate(e.ma),
+            source:(e.u==='box' ? (e.calc ? 'علبة — محسوبة من سعر القطعة (AX)' : 'علبة — سعر العرض (AX)') : j.src), live:true
+          });
+          applied++;
         });
-        applied++;
-      });
-      data.live = { syncedAt:meta.syncedAt||0, applied };
-    }catch(err){ console.warn('[PriceSheetService] live overlay skipped:', err); }
+        data.live = data.live || {};
+        data.live[j.map] = { syncedAt:meta.syncedAt||0, applied, costApplied };
+        if(j.map==='baz'){ data.live.syncedAt = meta.syncedAt||0; data.live.applied = applied; }
+      }catch(err){ console.warn('[PriceSheetService] live overlay skipped ('+j.map+'):', err); }
+    }
   }
+
+  /* cost as stored in the uploaded Excel sheet (never the AX live cost) - for product sync / forms */
+  window.sheetCostOf = function(p){ if(!p) return 0; return (p.sheetCost!==undefined ? p.sheetCost : (p.costPrice||0)) || 0; };
 
   async function load(force=false){
     if(typeof db==='undefined') return null;
@@ -21611,6 +21631,12 @@ const PriceSheetService = (() => {
       const v = snap.val() || null;
       if(liveSeen !== null && v !== liveSeen){ state.data = null; load(true).catch(err=>console.warn('[PriceSheetService] live reload:',err)); }
       liveSeen = v;
+    });
+    let liveCaiSeen = null;
+    db.ref('priceLive/metaCai/syncedAt').on('value', snap=>{
+      const v = snap.val() || null;
+      if(liveCaiSeen !== null && v !== liveCaiSeen){ state.data = null; load(true).catch(err=>console.warn('[PriceSheetService] live(cai) reload:',err)); }
+      liveCaiSeen = v;
     });
     db.ref('priceSheet/currentVersion').on('value', snap=>{
       const versionId = snap.val() || null;
@@ -21916,7 +21942,7 @@ function lookupProductFromPriceSheet(barcode, callback) {
       callback({
         name:local.name,
         sellPrice:local.sellPrice || 0,
-        costPrice:local.costPrice || 0,
+        costPrice:(window.sheetCostOf?window.sheetCostOf(local):local.costPrice) || 0,
         vendorName:local.vendorName || ''
       });
       return;
@@ -21933,7 +21959,7 @@ function lookupProductFromPriceSheet(barcode, callback) {
       cb({
         name:found.name,
         sellPrice:found.sellPrice || 0,
-        costPrice:found.costPrice || 0,
+        costPrice:(window.sheetCostOf?window.sheetCostOf(found):found.costPrice) || 0,
         vendorName:found.vendorName || ''
       });
     } else cb(null);
@@ -25502,7 +25528,7 @@ renderTransfers(){
             const fields={};
             const sheetName=validName(found.name);
             if(sheetName && String(product.name??'').trim()!==sheetName){fields.name=sheetName;nameUpdates++;}
-            const sheetCost=toNumber(found.costPrice);
+            const sheetCost=toNumber(window.sheetCostOf?window.sheetCostOf(found):found.costPrice);
             if(sheetCost!==null && sheetCost>0 && toNumber(product.cost)!==sheetCost){fields.cost=sheetCost;costUpdates++;}
             const sheetPrice=toNumber(found.sellPrice);
             if(sheetPrice!==null && sheetPrice>0 && toNumber(product.price)!==sheetPrice){fields.price=sheetPrice;priceUpdates++;}
@@ -25790,7 +25816,7 @@ renderTransfers(){
             let cost=p?.cost,price=p?.price;
             const found=priceSheetProductFor(p);
             if(found){
-              if(found.costPrice!==null&&found.costPrice!==undefined&&found.costPrice!=='') cost=found.costPrice;
+              { const _sc=(window.sheetCostOf?window.sheetCostOf(found):found.costPrice); if(_sc!==null&&_sc!==undefined&&_sc!=='') cost=_sc; }
               if(found.sellPrice!==null&&found.sellPrice!==undefined&&found.sellPrice!=='') price=found.sellPrice;
             }
             return {cost,price};
@@ -38697,7 +38723,7 @@ body:not(.light-mode) #ppBrModal .brm-box{ background:#1c1c1e; color:#f5f5f7; }
     stopCam();
     var tabs=TABS.filter(function(t){ return canTab(t[0]); });
     if(!tabs.length){ root.innerHTML='<div class="pp-empty">مفيش صلاحية لأي جزء من التسعيرات.</div>'; return; }
-    var info=sheet&&sheet.meta?('شيت الأسعار: '+esc(sheet.meta.fileName||'')+' • '+(sheet.baz?sheet.baz.size.toLocaleString('ar-EG'):0)+' صنف (البازار)'):'جاري تحميل شيت الأسعار…';
+    var info=sheet&&sheet.meta?('شيت الأسعار: '+esc(sheet.meta.fileName||'')+' • '+(sheet.baz?sheet.baz.size.toLocaleString('ar-EG'):0)+' صنف (بورسعيد / البازار) • '+(sheet.cai?sheet.cai.size.toLocaleString('ar-EG'):0)+' صنف (القاهرة)'):'جاري تحميل شيت الأسعار…';
     root.innerHTML='<div class="pp-wrap"><header class="pp-head"><div><h2>التسعيرات</h2><p id="ppSheetInfo">'+info+'</p><div class="pp-sync"><button type="button" class="pp-btn ghost sm" data-act="sync">🔄 تحديث الأسعار من النظام</button><button type="button" class="pp-btn ghost sm" data-act="agents">🖥 الأجهزة</button>'+(isAll()?'<button type="button" class="pp-btn ghost sm" data-act="syncfull">مزامنة كاملة</button>':'')+'<small id="ppSyncInfo"></small></div></div></header>'+
       '<nav class="pp-tabs" role="tablist">'+tabs.map(function(t){ return '<button type="button" role="tab" data-tab="'+t[0]+'" aria-selected="'+(tab===t[0])+'">'+t[1]+(t[0]==='saved'||t[0]==='stale'?'<span class="pp-badge" hidden></span>':'')+'</button>'; }).join('')+'</nav>'+
       '<section class="pp-body" id="ppBody"></section></div>';
@@ -38710,7 +38736,7 @@ body:not(.light-mode) #ppBrModal .brm-box{ background:#1c1c1e; color:#f5f5f7; }
     else if(tab==='fonts') b.innerHTML=fontsView();
     else if(tab==='rules') b.innerHTML=rulesView();
     updateCount(); requestAnimationFrame(fitPreviews);
-    paintSync(); loadSheet().then(function(d){ updateCount(); var i=q('#ppSheetInfo',root); if(i) i.innerHTML=d&&d.baz?('شيت الأسعار: '+esc(d.meta&&d.meta.fileName||'')+' • '+d.baz.size.toLocaleString('ar-EG')+' صنف (البازار)'):'<span class="pp-warn">مفيش شيت أسعار مرفوع — ارفعه من صفحة «الأسعار»</span>'; });
+    paintSync(); loadSheet().then(function(d){ updateCount(); var i=q('#ppSheetInfo',root); if(i) i.innerHTML=d&&d.baz?('شيت الأسعار: '+esc(d.meta&&d.meta.fileName||'')+' • '+d.baz.size.toLocaleString('ar-EG')+' صنف (بورسعيد / البازار) • '+(d.cai?d.cai.size.toLocaleString('ar-EG'):0)+' صنف (القاهرة)'):'<span class="pp-warn">مفيش شيت أسعار مرفوع — ارفعه من صفحة «الأسعار»</span>'; });
     var f=q('#ppScan',root); if(f && window.matchMedia('(pointer:fine)').matches) f.focus();
   }
   function sizeSel(id, v, cls){ syncTableSize(); return '<select id="'+id+'" class="pp-in '+(cls||'')+'">'+Object.keys(SIZES).map(function(k){ return '<option value="'+k+'"'+(k===v?' selected':'')+'>'+SIZES[k].l+'</option>'; }).join('')+'</select>'; }
@@ -41104,6 +41130,248 @@ html:root body .tab-btn[data-tab="expo"]{order:23}
   document.addEventListener('keydown',function(e){ if(e.key==='Escape'&&ov) close(); });
   document.addEventListener('visibilitychange',function(){ if(document.hidden&&ov) close(); });
   window.AlloshScan={open:open,close:close,icon:SVG};
+})();
+</script>
+<script id="allosh-ax-transfer">
+(function(){
+  'use strict';
+  if(typeof TransferAnalytics==='undefined' || typeof db==='undefined') return;
+
+  /* ---- site branch  ->  AX warehouse (id or name) ---- */
+  var DEF_MAP = {
+    'باب40':   ['الرئيسي','المخزن الرئيسي','باب 40','باب40'],
+    'البازار': ['البازار','فرع البازار'],
+    'الصباح':  ['sps1','aps1','فرع الصباح'],
+    'الثلاجة': ['الثلاجة'],
+    'القاهرة': ['القاهرة','cairo']
+  };
+  var AX = { map:DEF_MAP, data:null, meta:null, loading:null, filter:'all', cache:null, cacheKey:'' };
+
+  function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
+  function norm(s){ return String(s||'').toLowerCase().replace(/[ً-ْـ]/g,'').replace(/[أإآ]/g,'ا').replace(/ى/g,'ي').replace(/ة/g,'ه').replace(/\s+/g,''); }
+  function bcKey(b){ return String(b||'').trim().replace(/^0+/,''); }
+  function fmtQ(n){ n=Number(n)||0; return (Math.round(n*1000)/1000).toLocaleString('en-US'); }
+
+  function siteKey(b){
+    var n=norm(b);
+    if(n.indexOf('باب')>=0 && n.indexOf('40')>=0) return 'باب40';
+    if(n.indexOf('بازار')>=0) return 'البازار';
+    if(n.indexOf('صباح')>=0) return 'الصباح';
+    if(n.indexOf('ثلاج')>=0) return 'الثلاجة';
+    if(n.indexOf('قاهر')>=0) return 'القاهرة';
+    return String(b||'').trim();
+  }
+  function locMatch(siteBranch, id, name){
+    var aliases = AX.map[siteKey(siteBranch)] || AX.map[siteBranch] || [siteBranch];
+    var i=norm(id), n=norm(name);
+    return aliases.some(function(a){ a=norm(a); if(!a) return false; return i===a || (n && n.indexOf(a)>=0); });
+  }
+
+  /* ---- data from Firebase (written by the AX agent) ---- */
+  function loadAx(force){
+    if(AX.loading && !force) return AX.loading;
+    AX.loading = Promise.all([
+      db.ref('axTransfersMeta').once('value'),
+      db.ref('axTransfers').once('value'),
+      db.ref('settings/axTransferMap').once('value').catch(function(){return null;})
+    ]).then(function(r){
+      AX.meta = r[0].val()||null;
+      var raw = r[1].val()||{};
+      AX.data = Object.keys(raw).map(function(k){ var e=raw[k]; e._k=k; e.l = Array.isArray(e.l)?e.l:(e.l?Object.keys(e.l).map(function(x){return e.l[x];}):[]); e.l.forEach(function(l){ l.b = Array.isArray(l.b)?l.b:(l.b?Object.keys(l.b).map(function(x){return l.b[x];}):[]); }); return e; });
+      var m = r[2] && r[2].val && r[2].val();
+      if(m && typeof m==='object'){ var mm={}; Object.keys(DEF_MAP).forEach(function(k){mm[k]=DEF_MAP[k];}); Object.keys(m).forEach(function(k){ var v=m[k]; mm[k]=Array.isArray(v)?v:String(v).split(','); }); AX.map=mm; }
+      AX.cacheKey=''; AX.loading=null; return AX;
+    }).catch(function(err){ console.warn('[AX transfers]',err); AX.loading=null; AX.data=null; return AX; });
+    return AX.loading;
+  }
+
+  /* ---- comparison ---- */
+  function siteLines(t){
+    var g={}; 
+    asTransferItemArray(t.items).forEach(function(it){
+      var k=bcKey(it.barcode); if(!k) return;
+      var tot=Number(it.total); var q=(isFinite(tot)&&tot>0)?tot:(Number(getTransferItemQuantity(it))||0);
+      if(!g[k]) g[k]={bc:String(it.barcode).trim(),name:it.name||'',qty:0}; g[k].qty+=q; if(!g[k].name&&it.name) g[k].name=it.name;
+    });
+    return g;
+  }
+  function axBasis(a,l){ if(a.st>=1) return Number(l.s)||0; return Number(l.q)||0; }
+  function compare(t, list){
+    var sl = siteLines(t), b2i = {}, items = {}, unknown = [];
+    list.forEach(function(a){
+      a.l.forEach(function(l){
+        var it=l.i; b2i[bcKey(it)]=it;
+        (l.b||[]).forEach(function(b){ b2i[bcKey(b)]=it; });
+        if(!items[it]) items[it]={item:it,name:l.n||'',site:0,ax:0,axR:0,bcs:l.b||[]};
+        items[it].ax += axBasis(a,l); items[it].axR += Number(l.r)||0; if(!items[it].name&&l.n) items[it].name=l.n;
+      });
+    });
+    Object.keys(sl).forEach(function(k){
+      var it=b2i[k];
+      if(!it){ unknown.push(sl[k]); return; }
+      items[it].site += sl[k].qty; if(!items[it].siteName) items[it].siteName=sl[k].name;
+    });
+    var rows=Object.keys(items).map(function(k){ var r=items[k]; r.diff=Math.round((r.site-r.ax)*1000)/1000; r.ok=Math.abs(r.diff)<0.0005; return r; });
+    var allQtyOk = rows.every(function(r){return r.ok;}) && unknown.length===0;
+    var notShipped = list.some(function(a){return a.st===0;});
+    var notReceived = list.some(function(a){return a.st===1;});
+    var score=0; rows.forEach(function(r){ score+=Math.min(r.site,r.ax); });
+    return { rows:rows, unknown:unknown, qtyOk:allQtyOk, notShipped:notShipped, notReceived:notReceived, score:score, list:list };
+  }
+
+  function dayOf(t){
+    var d=String(t.dateISO||'').slice(0,10); if(/^\d{4}-\d{2}-\d{2}$/.test(d)) return d;
+    try{ if(t.timestamp && typeof EgyptClock!=='undefined' && EgyptClock.dateKey){ var k=String(EgyptClock.dateKey(t.timestamp)).slice(0,10); if(/^\d{4}-\d{2}-\d{2}$/.test(k)) return k; } }catch(e){}
+    return '';
+  }
+  function dayDiff(a,b){ return Math.abs((new Date(a+'T00:00:00Z')-new Date(b+'T00:00:00Z'))/86400000); }
+  var TOL = 0; try{ TOL = Math.max(0, Math.min(3, parseInt(localStorage.getItem('axTol')||'0',10)||0)); }catch(e){}
+  function dayOk(day,a){ return axDays(a).some(function(d){ return dayDiff(d,day)<=TOL; }); }
+  function axDays(a){ var d=[a.sd,a.rd,a.cd]; (Array.isArray(a.ds)?a.ds:(a.ds?Object.keys(a.ds).map(function(k){return a.ds[k];}):[])).forEach(function(x){d.push(x);}); return d.filter(Boolean); }
+
+  function sig(ts){
+    var h=0, str='';
+    ts.forEach(function(t){ var it=asTransferItemArray(t.items); str+=t.id+'|'+t.from+'|'+t.to+'|'+(t.dateISO||'')+'|'+it.length+'|'+it.reduce(function(x,i){return x+(Number(i.total)||0)+(Number(i.cartons)||0)+(Number(i.boxes)||0)+(Number(i.pieces)||0)+(Number(i.kilo)||0);},0)+';'; });
+    for(var i=0;i<str.length;i++){ h=(h*31+str.charCodeAt(i))|0; }
+    return h+'|'+str.length;
+  }
+  function reasonsOf(c){
+    var r=[];
+    if(!c.qtyOk){
+      var nd=c.rows.filter(function(x){return !x.ok;}).length;
+      if(nd) r.push(nd+' صنف بكمية مختلفة أو ناقص/زيادة');
+      if(c.unknown.length) r.push(c.unknown.length+' باركود على السايت غير موجود في تحويلة AX');
+    }
+    if(c.notShipped) r.push('التحويلة على AX لم تُشحن بعد');
+    else if(c.notReceived) r.push('التحويلة على AX مشحونة ولم تُستلم بعد');
+    if(c.list.length>1 && c.qtyOk) r.push('مطابقة لمجموع '+c.list.length+' تحويلات على AX');
+    return r.join(' • ');
+  }
+  function computeAll(){
+    var ts = (State.transfers||[]);
+    var key=(AX.meta&&AX.meta.syncedAt)+'|'+(AX.data?AX.data.length:0)+'|'+TOL+'|'+sig(ts);
+    if(AX.cache && AX.cacheKey===key) return AX.cache;
+    var res={}, haveData = !!(AX.meta && AX.meta.syncedAt && AX.data);
+    if(!haveData){ ts.forEach(function(t){ res[t.id]={state:'n',why:'لم تتم مزامنة تحويلات AX بعد (شغّل الأداة v1.6 واضغط «مزامنة من AX»).'}; }); AX.cache=res; AX.cacheKey=key; return res; }
+    var windowStart = (Number(AX.meta.syncedAt)||Date.now()) - (Number(AX.meta.days)||45)*86400000;
+    var used={}, pending=[];
+    var sorted=ts.slice().sort(function(a,b){return (a.timestamp||0)-(b.timestamp||0);});
+    function candsOf(t,day){ return AX.data.filter(function(a){ return !used[a._k] && locMatch(t.from,a.f,a.fn) && locMatch(t.to,a.t,a.tn) && dayOk(day,a); }); }
+    function finish(t,c){ c.list.forEach(function(a){ used[a._k]=true; }); var ok=c.qtyOk&&!c.notShipped&&!c.notReceived; res[t.id]={state:ok?'ok':'w',cmp:c,why:reasonsOf(c)}; }
+    /* pass 1: exact quantity matches only (so a partial match can never steal another transfer's AX order) */
+    sorted.forEach(function(t){
+      var day=dayOf(t);
+      if(!day || (t.timestamp && t.timestamp < windowStart)){ res[t.id]={state:'n',why:'التحويلة خارج فترة مزامنة AX ('+(AX.meta.days||45)+' يوم).'}; return; }
+      var cands=candsOf(t,day), perfect=null;
+      cands.forEach(function(a){ if(perfect) return; var c=compare(t,[a]); if(c.qtyOk) perfect=c; });
+      if(!perfect && cands.length>1){ var u=compare(t,cands); if(u.qtyOk) perfect=u; }
+      if(perfect) finish(t,perfect); else pending.push({t:t,day:day});
+    });
+    /* pass 2: the rest -> best partial match on what is left, otherwise not found */
+    pending.forEach(function(p){
+      var t=p.t, cands=candsOf(t,p.day);
+      if(!cands.length){
+        var near=AX.data.filter(function(a){ return locMatch(t.from,a.f,a.fn)&&locMatch(t.to,a.t,a.tn)&&axDays(a).some(function(d){return dayDiff(d,p.day)<=3;}); });
+        var same=null; near.forEach(function(a){ var c=compare(t,[a]); if(c.qtyOk && !same) same=a; });
+        var why='لا توجد تحويلة على AX من '+t.from+' إلى '+t.to+' بتاريخ '+p.day+'.';
+        if(same) why+=' ⚠ لكن يوجد تحويلة '+same.id+' بنفس الأصناف والكميات بتاريخ مختلف ('+axDays(same).filter(function(v,i,arr){return arr.indexOf(v)===i;}).join('، ')+') — يمكنك زيادة «فرق التاريخ» من أعلى الصفحة.';
+        res[t.id]={state:'x',cands:[],near:near,why:why}; return;
+      }
+      var best=null; cands.forEach(function(a){ var c=compare(t,[a]); if(!best||c.score>best.score) best=c; });
+      if(cands.length>1){ var u=compare(t,cands); if(u.score>best.score) best=u; }
+      finish(t,best);
+    });
+    AX.cache=res; AX.cacheKey=key; return res;
+  }
+
+  /* ---- UI ---- */
+  var css = document.createElement('style'); css.id='allosh-ax-transfer-css';
+  css.textContent = '.axl{display:inline-flex;gap:3px;align-items:center;cursor:pointer;direction:ltr}.axl i{font-style:normal;width:22px;height:22px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-size:12px;font-weight:800;background:rgba(113,113,122,.12);color:#a1a1aa;opacity:.45}.axl i.on.x{background:#dc2626;color:#fff;opacity:1}.axl i.on.w{background:#f59e0b;color:#fff;opacity:1}.axl i.on.ok{background:#16a34a;color:#fff;opacity:1}.axl.n{cursor:help}'
+   + '.axchips{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 10px}.axchips button{border:1px solid rgba(113,113,122,.35);background:transparent;color:inherit;border-radius:20px;padding:5px 12px;font:inherit;font-size:12px;cursor:pointer}.axchips button.on{background:#c8162a;border-color:#c8162a;color:#fff}.axchips .axi{font-size:11px;color:#71717a;margin-inline-start:auto}'
+   + '.axov{position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:99999;display:flex;align-items:center;justify-content:center;padding:12px}.axbox{background:#fff;color:#18181b;border-radius:14px;max-width:760px;width:100%;max-height:90vh;overflow:auto;padding:16px;direction:rtl}.axbox h3{margin:0 0 6px;font-size:16px}.axbox table{width:100%;border-collapse:collapse;font-size:13px;margin-top:10px}.axbox th,.axbox td{border-bottom:1px solid #e4e4e7;padding:6px 8px;text-align:right}.axbox tr.bad td{background:#fef2f2}.axbox tr.good td{background:#f0fdf4}.axbox .why{background:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:8px 10px;font-size:13px;margin:8px 0}.axbox .sub{color:#71717a;font-size:12px}.axbox .cl{float:left;border:0;background:#e4e4e7;border-radius:8px;padding:6px 12px;cursor:pointer;font:inherit}';
+  document.head.appendChild(css);
+
+  function iconsHtml(id,st){
+    var tip = st==='ok'?'مطابقة لـAX':st==='w'?'فيه فرق عن AX':st==='x'?'غير موجودة على AX':'لا توجد بيانات';
+    return '<span class="axl '+(st==='n'?'n':'')+'" onclick="AxTransferLink.detail(\''+esc(id)+'\')" title="'+tip+'"><i class="x'+(st==='x'?' on':'')+'">✖</i><i class="w'+(st==='w'?' on':'')+'">!</i><i class="ok'+(st==='ok'?' on':'')+'">✔</i></span>';
+  }
+
+  function ensureChrome(){
+    var body=document.getElementById('analyticsTransfersBody'); if(!body) return null;
+    var table=body.closest('table'), head=table.querySelector('thead tr');
+    if(head && !head.querySelector('.ax-th')){ var th=document.createElement('th'); th.className='ax-th'; th.textContent='مطابقة AX'; head.insertBefore(th, head.lastElementChild); }
+    var cont=table.closest('.table-container')||table.parentNode;
+    var chips=document.getElementById('axChips');
+    if(!chips){ chips=document.createElement('div'); chips.id='axChips'; chips.className='axchips'; cont.parentNode.insertBefore(chips,cont); }
+    return chips;
+  }
+  function paintChips(chips,counts){
+    var syncTxt = AX.meta&&AX.meta.syncedAt ? ('آخر مزامنة AX: '+new Date(Number(AX.meta.syncedAt)).toLocaleString('ar-EG')) : 'لم تتم مزامنة تحويلات AX بعد';
+    if(AX.meta&&AX.meta.error) syncTxt+=' • تنبيه: '+AX.meta.error;
+    function b(k,l){ return '<button class="'+(AX.filter===k?'on':'')+'" onclick="AxTransferLink.setFilter(\''+k+'\')">'+l+'</button>'; }
+    chips.innerHTML = b('all','الكل ('+counts.all+')') + b('ok','✔ مطابقة ('+counts.ok+')') + b('w','! فيها فرق ('+counts.w+')') + b('x','✖ غير موجودة ('+counts.x+')')
+      + '<button onclick="AxTransferLink.requestSync(this)">🔄 مزامنة من AX</button>'
+      + '<label style="font-size:12px">فرق التاريخ المسموح <select onchange="AxTransferLink.setTol(this.value)" style="font:inherit;font-size:12px">'+[0,1,2,3].map(function(n){return '<option value="'+n+'"'+(TOL===n?' selected':'')+'>'+(n===0?'نفس اليوم':n+' يوم')+'</option>';}).join('')+'</select></label>'
+      + '<span class="axi">'+esc(syncTxt)+'</span>';
+  }
+
+  var origRender = TransferAnalytics.renderTransfersList;
+  TransferAnalytics.renderTransfersList = function(filtered){
+    var self=this, chips=ensureChrome();
+    if(!AX.data && !AX.loading && !AX.meta){ loadAx().then(function(){ try{ self.renderAll(); }catch(e){} }); }
+    var res=computeAll(), counts={all:filtered.length,ok:0,w:0,x:0};
+    filtered.forEach(function(t){ var r=res[t.id]; if(r&&counts[r.state]!==undefined) counts[r.state]++; });
+    var list = AX.filter==='all' ? filtered : filtered.filter(function(t){ var r=res[t.id]; return r && r.state===AX.filter; });
+    origRender.call(this,list);
+    if(chips) paintChips(chips,counts);
+    var body=document.getElementById('analyticsTransfersBody'); if(!body) return;
+    var sorted=[...list].sort(function(a,b){return (b.timestamp||0)-(a.timestamp||0);}).slice(0,100);
+    var rows=body.querySelectorAll('tr');
+    if(sorted.length && rows.length===sorted.length){
+      rows.forEach(function(tr,i){ var t=sorted[i], r=res[t.id]||{state:'n'}; var td=document.createElement('td'); td.style.textAlign='center'; td.innerHTML=iconsHtml(t.id,r.state); tr.insertBefore(td, tr.lastElementChild); });
+    } else if(rows.length===1){ var c=rows[0].querySelector('td[colspan]'); if(c) c.setAttribute('colspan','7'); }
+  };
+
+  function close(){ var o=document.getElementById('axOv'); if(o) o.remove(); }
+  function detail(id){
+    var t=(State.transfers||[]).find(function(x){return x.id===id;}); if(!t) return;
+    var r=computeAll()[id]||{state:'n'}; var day=dayOf(t);
+    var h='<div class="axbox" dir="rtl"><button class="cl" onclick="AxTransferLink.close()">إغلاق</button><h3>مقارنة التحويلة مع AX</h3>'
+      +'<div class="sub">على السايت: '+esc(t.from)+' ← '+esc(t.to)+' • '+esc(t.date||day)+' • '+esc(t.user||'')+'</div>';
+    if(r.why) h+='<div class="why">'+esc(r.why)+'</div>';
+    if(r.cmp){
+      h+='<div class="sub">على AX: '+r.cmp.list.map(function(a){ var st=a.st===2?'مستلمة':a.st===1?'مشحونة':a.st===0?'منشأة':''; return esc(a.co+' • '+a.id+' • '+(a.fn||a.f)+' ← '+(a.tn||a.t)+' • تواريخ AX: '+axDays(a).filter(function(v,i,arr){return arr.indexOf(v)===i;}).join('، ')+' • '+st); }).join('<br>')+'</div>';
+      h+='<table><thead><tr><th>الصنف</th><th>على السايت</th><th>على AX</th><th>الفرق</th></tr></thead><tbody>';
+      r.cmp.rows.sort(function(a,b){return (a.ok?1:0)-(b.ok?1:0);}).forEach(function(x){
+        h+='<tr class="'+(x.ok?'good':'bad')+'"><td>'+esc(x.siteName||x.name||x.item)+'<div class="sub">'+esc(x.item)+(x.bcs&&x.bcs[0]?' • '+esc(x.bcs[0]):'')+'</div></td><td>'+fmtQ(x.site)+'</td><td>'+fmtQ(x.ax)+'</td><td>'+(x.ok?'✔':fmtQ(x.diff))+'</td></tr>';
+      });
+      r.cmp.unknown.forEach(function(u){ h+='<tr class="bad"><td>'+esc(u.name||u.bc)+'<div class="sub">'+esc(u.bc)+' • غير موجود في تحويلة AX</div></td><td>'+fmtQ(u.qty)+'</td><td>0</td><td>'+fmtQ(u.qty)+'</td></tr>'; });
+      h+='</tbody></table>';
+    } else if(r.state==='x' && AX.data){
+      var near=AX.data.filter(function(a){ return locMatch(t.from,a.f,a.fn)&&locMatch(t.to,a.t,a.tn)&&axDays(a).some(function(d){return day&&dayDiff(d,day)<=3;}); });
+      if(near.length) h+='<div class="sub" style="margin-top:8px">تحويلات AX لنفس المسار في تواريخ قريبة (لن تُعتبر مطابقة لأن التاريخ مختلف):<br>'+near.map(function(a){var c=compare(t,[a]);return esc(a.id+' • '+axDays(a).filter(function(v,i,arr){return arr.indexOf(v)===i;}).join('، ')+' • '+(a.l.length)+' صنف')+(c.qtyOk?' <b style="color:#16a34a">• نفس الأصناف والكميات</b>':'');}).join('<br>')+'</div>';
+    }
+    h+='</div>';
+    close(); var ov=document.createElement('div'); ov.id='axOv'; ov.className='axov'; ov.innerHTML=h; ov.addEventListener('click',function(e){ if(e.target===ov) close(); }); document.body.appendChild(ov);
+  }
+  function requestSync(btn){
+    try{
+      var key=db.ref('priceSyncRequests').push().key, ref=db.ref('priceSyncRequests/'+key);
+      var who=(typeof State!=='undefined'&&State.currentUser&&State.currentUser.username)||'web';
+      btn.disabled=true; btn.textContent='⏳ جارٍ الطلب…';
+      ref.set({company:'aps',branch:'البازار',mode:'transfers',status:'pending',requestedBy:who,at:Date.now()}).then(function(){
+        return db.ref('priceSync/queue/'+key).set(true);
+      }).then(function(){
+        var n=0, iv=setInterval(function(){ n++; loadAx(true).then(function(){ TransferAnalytics.renderAll(); }); if(n>=30){ clearInterval(iv); } },6000);
+        btn.textContent='تم الطلب — سيتحدث تلقائياً'; setTimeout(function(){btn.disabled=false;btn.textContent='🔄 مزامنة من AX';},20000);
+      }).catch(function(e){ btn.disabled=false; btn.textContent='🔄 مزامنة من AX'; alert('تعذّر إرسال الطلب: '+(e&&e.message||e)); });
+    }catch(e){ btn.disabled=false; }
+  }
+  window.AxTransferLink = { detail:detail, close:close, requestSync:requestSync, reload:function(){ return loadAx(true).then(function(){ TransferAnalytics.renderAll(); }); },
+    setFilter:function(k){ AX.filter=k; TransferAnalytics.renderAll(); }, setTol:function(v){ TOL=Math.max(0,Math.min(3,parseInt(v,10)||0)); try{localStorage.setItem('axTol',String(TOL));}catch(e){} TransferAnalytics.renderAll(); }, _compute:computeAll, _state:AX, _locMatch:locMatch };
+  document.addEventListener('keydown',function(e){ if(e.key==='Escape') close(); });
+  /* refresh AX data whenever the agent publishes a new transfers sync */
+  try{ var seen=null; db.ref('axTransfersMeta/syncedAt').on('value',function(s){ var v=s.val()||null; if(seen!==null && v!==seen){ loadAx(true).then(function(){ try{TransferAnalytics.renderAll();}catch(e){} }); } seen=v; }); }catch(e){}
 })();
 </script>
 </body>
