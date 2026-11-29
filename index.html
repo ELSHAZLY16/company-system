@@ -18746,6 +18746,7 @@ function saveTransferEdit(){
     from: newFrom,
     to: newTo,
     date: newTransferDateText,
+    dateISO: dateInput,
     timestamp: newTransferTimestamp,
     edited: true,
     editedBy: State.currentUser?.username || '-',
@@ -18759,12 +18760,15 @@ function saveTransferEdit(){
         stateT.from = newFrom;
         stateT.to = newTo;
         stateT.date = newTransferDateText;
+        stateT.dateISO = dateInput;
         stateT.timestamp = newTransferTimestamp;
+        stateT.editedAt = Date.now();
         stateT.edited = true;
         stateT.editedBy = State.currentUser?.username || '-';
         stateT.editHistory = newHistory;
       }
       UI.renderTransfers();
+      try{ if(window.AxTransferLink && AxTransferLink.refresh) AxTransferLink.refresh(tid); }catch(e){}
       UI.toast('✅ تم حفظ التعديل (' + newItems.length + ' صنف) — تاريخ التحويل: ' + newTransferDateText, 'success');
       SystemLog.add('EditTransfer', State.currentUser?.username || '-', newItems.length + ' صنف');
     })
@@ -41220,8 +41224,8 @@ html:root body .tab-btn[data-tab="expo"]{order:23}
   }
 
   function dayOf(t){
+    try{ if(Number(t.timestamp)>0 && typeof EgyptClock!=='undefined' && EgyptClock.dateKey){ var k=String(EgyptClock.dateKey(Number(t.timestamp))).slice(0,10); if(/^\d{4}-\d{2}-\d{2}$/.test(k)) return k; } }catch(e){}
     var d=String(t.dateISO||'').slice(0,10); if(/^\d{4}-\d{2}-\d{2}$/.test(d)) return d;
-    try{ if(t.timestamp && typeof EgyptClock!=='undefined' && EgyptClock.dateKey){ var k=String(EgyptClock.dateKey(t.timestamp)).slice(0,10); if(/^\d{4}-\d{2}-\d{2}$/.test(k)) return k; } }catch(e){}
     return '';
   }
   function dayDiff(a,b){ return Math.abs((new Date(a+'T00:00:00Z')-new Date(b+'T00:00:00Z'))/86400000); }
@@ -41231,7 +41235,7 @@ html:root body .tab-btn[data-tab="expo"]{order:23}
 
   function sig(ts){
     var h=0, str='';
-    ts.forEach(function(t){ var it=asTransferItemArray(t.items); str+=t.id+'|'+t.from+'|'+t.to+'|'+(t.dateISO||'')+'|'+it.length+'|'+it.reduce(function(x,i){return x+(Number(i.total)||0)+(Number(i.cartons)||0)+(Number(i.boxes)||0)+(Number(i.pieces)||0)+(Number(i.kilo)||0);},0)+';'; });
+    ts.forEach(function(t){ var it=asTransferItemArray(t.items); str+=t.id+'|'+t.from+'|'+t.to+'|'+(t.dateISO||'')+'|'+(t.timestamp||'')+'|'+(t.editedAt||'')+'|'+it.length+'|'+it.reduce(function(x,i){return x+(Number(i.total)||0)+(Number(i.cartons)||0)+(Number(i.boxes)||0)+(Number(i.pieces)||0)+(Number(i.kilo)||0);},0)+';'; });
     for(var i=0;i<str.length;i++){ h=(h*31+str.charCodeAt(i))|0; }
     return h+'|'+str.length;
   }
@@ -41367,7 +41371,15 @@ html:root body .tab-btn[data-tab="expo"]{order:23}
       }).catch(function(e){ btn.disabled=false; btn.textContent='🔄 مزامنة من AX'; alert('تعذّر إرسال الطلب: '+(e&&e.message||e)); });
     }catch(e){ btn.disabled=false; }
   }
-  window.AxTransferLink = { detail:detail, close:close, requestSync:requestSync, reload:function(){ return loadAx(true).then(function(){ TransferAnalytics.renderAll(); }); },
+  var _lastDetail=null;
+  var _detail0=detail; detail=function(id){ _lastDetail=id; return _detail0(id); };
+  var _close0=close; close=function(){ _lastDetail=null; return _close0(); };
+  function refresh(id){
+    AX.cacheKey='';
+    try{ if(document.getElementById('analyticsDateFrom')) TransferAnalytics.renderAll(); }catch(e){}
+    try{ if(document.getElementById('axOv') && _lastDetail){ var d=_lastDetail; _close0(); _detail0(d); _lastDetail=d; } }catch(e){}
+  }
+  window.AxTransferLink = { refresh:refresh, detail:detail, close:close, requestSync:requestSync, reload:function(){ return loadAx(true).then(function(){ TransferAnalytics.renderAll(); }); },
     setFilter:function(k){ AX.filter=k; TransferAnalytics.renderAll(); }, setTol:function(v){ TOL=Math.max(0,Math.min(3,parseInt(v,10)||0)); try{localStorage.setItem('axTol',String(TOL));}catch(e){} TransferAnalytics.renderAll(); }, _compute:computeAll, _state:AX, _locMatch:locMatch };
   document.addEventListener('keydown',function(e){ if(e.key==='Escape') close(); });
   /* refresh AX data whenever the agent publishes a new transfers sync */
