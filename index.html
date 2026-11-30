@@ -41256,7 +41256,7 @@ html:root body .tab-btn[data-tab="expo"]{order:23}
     var key=(AX.meta&&AX.meta.syncedAt)+'|'+(AX.data?AX.data.length:0)+'|'+TOL+'|'+sig(ts);
     if(AX.cache && AX.cacheKey===key) return AX.cache;
     var res={}, haveData = !!(AX.meta && AX.meta.syncedAt && AX.data);
-    if(!haveData){ ts.forEach(function(t){ res[t.id]={state:'n',why:'لم تتم مزامنة تحويلات AX بعد (شغّل الأداة v1.6 واضغط «مزامنة من AX»).'}; }); AX.cache=res; AX.cacheKey=key; return res; }
+    if(!haveData){ ts.forEach(function(t){ res[t.id]={state:'n',why:'لم تتم مزامنة تحويلات AX بعد (شغّل الأداة v1.6 واضغط «مزامنة من AX»).'}; }); AX.used={}; AX.cache=res; AX.cacheKey=key; return res; }
     var windowStart = (Number(AX.meta.syncedAt)||Date.now()) - (Number(AX.meta.days)||45)*86400000;
     var used={}, pending=[];
     var sorted=ts.slice().sort(function(a,b){return (a.timestamp||0)-(b.timestamp||0);});
@@ -41285,7 +41285,7 @@ html:root body .tab-btn[data-tab="expo"]{order:23}
       if(cands.length>1){ var u=compare(t,cands); if(u.score>best.score) best=u; }
       finish(t,best);
     });
-    AX.cache=res; AX.cacheKey=key; return res;
+    AX.used=used; AX.cache=res; AX.cacheKey=key; return res;
   }
 
   /* ---- UI ---- */
@@ -41294,6 +41294,149 @@ html:root body .tab-btn[data-tab="expo"]{order:23}
    + '.axchips{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 10px}.axchips button{border:1px solid rgba(113,113,122,.35);background:transparent;color:inherit;border-radius:20px;padding:5px 12px;font:inherit;font-size:12px;cursor:pointer}.axchips button.on{background:#c8162a;border-color:#c8162a;color:#fff}.axchips .axi{font-size:11px;color:#71717a;margin-inline-start:auto}'
    + '.axov{position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:99999;display:flex;align-items:center;justify-content:center;padding:12px}.axbox{background:#fff;color:#18181b;border-radius:14px;max-width:760px;width:100%;max-height:90vh;overflow:auto;padding:16px;direction:rtl}.axbox h3{margin:0 0 6px;font-size:16px}.axbox table{width:100%;border-collapse:collapse;font-size:13px;margin-top:10px}.axbox th,.axbox td{border-bottom:1px solid #e4e4e7;padding:6px 8px;text-align:right}.axbox tr.bad td{background:#fef2f2}.axbox tr.good td{background:#f0fdf4}.axbox .why{background:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:8px 10px;font-size:13px;margin:8px 0}.axbox .sub{color:#71717a;font-size:12px}.axbox .cl{float:left;border:0;background:#e4e4e7;border-radius:8px;padding:6px 12px;cursor:pointer;font:inherit}';
   document.head.appendChild(css);
+
+
+  document.getElementById('allosh-ax-transfer-css').textContent += '.axsum{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin:0 0 10px}.axsum div{border:1px solid rgba(113,113,122,.3);border-radius:10px;padding:8px 10px;font-size:12px}.axsum b{display:block;font-size:18px;margin-top:2px}.axsum .g b{color:#16a34a}.axsum .o b{color:#d97706}.axsum .r b{color:#dc2626}.axsum .b b{color:#2563eb}.axfix{border:0;background:#c8162a;color:#fff;border-radius:8px;padding:8px 12px;font:inherit;font-size:13px;cursor:pointer;margin:4px 4px 0 0}.axfix.s{background:#2563eb}.axacts{margin-top:12px;padding-top:10px;border-top:1px dashed #d4d4d8}.axtb{width:100%;border-collapse:collapse;font-size:13px}.axtb th,.axtb td{padding:7px 8px;border-bottom:1px solid rgba(113,113,122,.25);text-align:right}.axtb tr.clk{cursor:pointer}.axtb tr.clk:hover{background:rgba(37,99,235,.08)}.axwrap{width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch;border:1px solid rgba(113,113,122,.3);border-radius:12px;background:var(--bg-card,transparent)}.axtb{min-width:0;table-layout:auto}.axtb th{white-space:nowrap;background:rgba(113,113,122,.12);position:sticky;top:0}.axtb td{word-break:break-word}#axOnlyBox{width:100%;max-width:100%;box-sizing:border-box}#axOnlyBox .axi{font-size:11px;color:#71717a;line-height:1.7}@media (max-width:760px){.axwrap{border:0;background:transparent;overflow:visible}.axtb,.axtb tbody,.axtb tr,.axtb td{display:block;width:100%;box-sizing:border-box}.axtb thead{display:none}.axtb tr.clk{border:1px solid rgba(113,113,122,.35);border-radius:12px;margin:0 0 10px;padding:6px 10px;background:rgba(113,113,122,.06)}.axtb td{display:flex;justify-content:space-between;gap:12px;border-bottom:1px dashed rgba(113,113,122,.25);padding:6px 0;text-align:left}.axtb td:last-child{border-bottom:0}.axtb td:before{content:attr(data-l);font-weight:700;color:#71717a;text-align:right;flex:0 0 auto}.axsum{grid-template-columns:repeat(2,1fr)}.axchips button,.axchips label{flex:1 1 auto}.axchips .axi{flex:1 1 100%;margin:0}}';
+
+  function axLocKey(id,name){
+    var i=norm(id), n=norm(name), keys=Object.keys(AX.map);
+    for(var k=0;k<keys.length;k++){ var al=AX.map[keys[k]]||[]; if(al.some(function(a){ a=norm(a); return a && (i===a || (n && n.indexOf(a)>=0)); })) return keys[k]; }
+    return '';
+  }
+  function axTotal(a){ return a.l.reduce(function(s,l){ return s+axBasis(a,l); },0); }
+  function axStatus(a){ return a.st===2?'مستلمة':a.st===1?'مشحونة':a.st===0?'منشأة':'-'; }
+  function axDay(a){ return a.sd||a.cd||a.rd||''; }
+  function axOnlyList(){
+    if(!AX.data || !AX.used) return [];
+    var g=function(id){ var e=document.getElementById(id); return e?e.value:''; };
+    var df=g('analyticsDateFrom'), dt=g('analyticsDateTo'), ff=g('analyticsFromFilter'), tf=g('analyticsToFilter');
+    return AX.data.filter(function(a){
+      if(AX.used[a._k]) return false;
+      var fk=axLocKey(a.f,a.fn), tk=axLocKey(a.t,a.tn); if(!fk||!tk) return false;
+      if(ff && siteKey(ff)!==fk) return false;
+      if(tf && siteKey(tf)!==tk) return false;
+      var d=axDay(a); if(df && dt && d && (d<df || d>dt)) return false;
+      return true;
+    }).sort(function(a,b){ return String(axDay(b)).localeCompare(String(axDay(a))); });
+  }
+  function axOnlyKeyMap(){ var m={}; (AX.data||[]).forEach(function(a){ m[a._k]=a; }); return m; }
+
+  function summaryHtml(filtered,res){
+    if(!(AX.meta&&AX.meta.syncedAt&&AX.data)) return '';
+    var s={ok:0,w:0,x:0,extra:0,missing:0,ns:0,nr:0};
+    filtered.forEach(function(t){
+      var r=res[t.id]; if(!r||s[r.state]===undefined) return; s[r.state]++;
+      if(r.cmp){
+        r.cmp.rows.forEach(function(x){ if(!x.ok){ if(x.diff>0) s.extra+=x.diff; else s.missing-=x.diff; } });
+        r.cmp.unknown.forEach(function(u){ s.extra+=u.qty; });
+        if(r.cmp.notShipped) s.ns++; else if(r.cmp.notReceived) s.nr++;
+      } else if(r.state==='x'){ var g=siteLines(t); Object.keys(g).forEach(function(k){ s.extra+=g[k].qty; }); }
+    });
+    var ao=axOnlyList(), aoQ=ao.reduce(function(x,a){ return x+axTotal(a); },0);
+    function c(cls,l,v){ return '<div class="'+cls+'">'+l+'<b>'+fmtQ(v)+'</b></div>'; }
+    return c('g','✔ مطابقة',s.ok)+c('o','! فيها فرق',s.w)+c('r','✖ بلا مقابل على AX',s.x)+c('b','تحويلات AX فقط',ao.length)
+      +c('o','قطع زيادة على السايت',s.extra)+c('o','قطع ناقصة عن AX',s.missing)+c('b','قطع AX فقط',aoQ)
+      +c('','لم تُشحن على AX',s.ns)+c('','مشحونة لم تُستلم',s.nr);
+  }
+
+  function exportDiff(){
+    if(typeof XLSX==='undefined'){ alert('مكتبة Excel غير محملة'); return; }
+    var res=computeAll(), f=TransferAnalytics.getFiltered();
+    var rows=[['النوع','معرّف السايت / رقم AX','من','إلى','التاريخ','حالة المطابقة','السبب','الصنف','الباركود','كمية السايت','كمية AX','الفرق']];
+    f.forEach(function(t){
+      var r=res[t.id]; if(!r||r.state==='ok'||r.state==='n') return;
+      var base=['سايت',t.id,t.from,t.to,t.date||dayOf(t),r.state==='x'?'غير موجودة على AX':'فيها فرق',r.why||''], n0=rows.length;
+      if(r.cmp){
+        r.cmp.rows.forEach(function(x){ if(!x.ok) rows.push(base.concat([x.siteName||x.name||x.item,(x.bcs&&x.bcs[0])||x.item,x.site,x.ax,x.diff])); });
+        r.cmp.unknown.forEach(function(u){ rows.push(base.concat([u.name||u.bc,u.bc,u.qty,0,u.qty])); });
+      } else {
+        var g=siteLines(t); Object.keys(g).forEach(function(k){ rows.push(base.concat([g[k].name||g[k].bc,g[k].bc,g[k].qty,0,g[k].qty])); });
+      }
+      if(rows.length===n0) rows.push(base.concat(['','','','','']));
+    });
+    axOnlyList().forEach(function(a){
+      a.l.forEach(function(l){ var q=axBasis(a,l); rows.push(['AX فقط',a.co+'-'+a.id,a.fn||a.f,a.tn||a.t,axDay(a),'غير موجودة على السايت',axStatus(a),l.n||l.i,(l.b&&l.b[0])||l.i,0,q,-q]); });
+    });
+    if(rows.length===1){ alert('لا توجد فروقات للتصدير'); return; }
+    var ws=XLSX.utils.aoa_to_sheet(rows); ws['!cols']=[{wch:10},{wch:26},{wch:14},{wch:14},{wch:12},{wch:18},{wch:40},{wch:30},{wch:16},{wch:10},{wch:10},{wch:10}];
+    var wb=XLSX.utils.book_new(); wb.Workbook={Views:[{RTL:true}]}; XLSX.utils.book_append_sheet(wb,ws,'الفروقات');
+    var d=new Date(); XLSX.writeFile(wb,'AX_transfer_diffs_'+d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2)+'-'+('0'+d.getDate()).slice(-2)+'.xlsx');
+  }
+
+  function axOnlyHtml(){
+    var list=axOnlyList(), res=computeAll();
+    if(!(AX.meta&&AX.meta.syncedAt&&AX.data)) return '<div class="axi" style="padding:12px">لم تتم مزامنة تحويلات AX بعد.</div>';
+    if(!list.length) return '<div style="padding:14px;text-align:center">✔ لا توجد تحويلات على AX بدون مقابل على السايت (ضمن الفلتر الحالي).</div>';
+    var h='<div class="axwrap"><table class="axtb"><thead><tr><th>رقم AX</th><th>الشركة</th><th>من</th><th>إلى</th><th>التاريخ</th><th>الحالة</th><th>أصناف</th><th>قطع</th><th>تحويلة سايت قريبة؟</th></tr></thead><tbody>';
+    list.forEach(function(a){
+      var fk=axLocKey(a.f,a.fn), tk=axLocKey(a.t,a.tn), d=axDay(a), near=null;
+      var bd=99; (State.transfers||[]).forEach(function(t){ var r=res[t.id]; if(r&&r.state==='ok') return; if(siteKey(t.from)===fk && siteKey(t.to)===tk && d && dayOf(t)){ var df=dayDiff(dayOf(t),d); if(df<=3 && df<bd){ bd=df; near=t; } } });
+      h+='<tr class="clk" onclick="AxTransferLink.axOnlyDetail(\''+esc(a._k)+'\')"><td data-l="رقم AX">'+esc(a.id)+'</td><td data-l="الشركة">'+esc(a.co)+'</td><td data-l="من">'+esc(a.fn||a.f)+'</td><td data-l="إلى">'+esc(a.tn||a.t)+'</td><td data-l="التاريخ">'+esc(d)+'</td><td data-l="الحالة">'+axStatus(a)+'</td><td data-l="أصناف">'+a.l.length+'</td><td data-l="قطع">'+fmtQ(axTotal(a))+'</td><td data-l="سايت قريبة؟">'+(near?'<span style="color:#d97706">نعم ('+esc(near.date||dayOf(near))+')</span>':'—')+'</td></tr>';
+    });
+    return h+'</tbody></table></div><div class="axi" style="padding:8px">اضغط على أي صف لعرض أصنافها. «تحويلة سايت قريبة» = يوجد تحويلة غير مطابقة بنفس المسار خلال 3 أيام، غالباً هي نفسها بتاريخ مختلف.</div>';
+  }
+  function axOnlyDetail(k){
+    var a=axOnlyKeyMap()[k]; if(!a) return;
+    var h='<div class="axbox" dir="rtl"><button class="cl" onclick="AxTransferLink.close()">إغلاق</button><h3>تحويلة موجودة على AX فقط</h3>'
+      +'<div class="sub">'+esc(a.co+' • '+a.id+' • '+(a.fn||a.f)+' ← '+(a.tn||a.t)+' • '+axStatus(a)+' • تواريخ AX: '+axDays(a).filter(function(v,i,arr){return arr.indexOf(v)===i;}).join('، '))+'</div>'
+      +'<div class="why">لا توجد تحويلة مطابقة لها على السايت. سجّلها على السايت لو كانت فعلاً تحويلة حقيقية، أو راجع إن كانت اتسجلت بمسار/تاريخ/أصناف مختلفة.</div>'
+      +'<table><thead><tr><th>الصنف</th><th>الكمية (قطعة)</th></tr></thead><tbody>'
+      +a.l.map(function(l){ return '<tr><td>'+esc(l.n||l.i)+'<div class="sub">'+esc(l.i)+(l.b&&l.b[0]?' • '+esc(l.b[0]):'')+'</div></td><td>'+fmtQ(axBasis(a,l))+'</td></tr>'; }).join('')
+      +'</tbody></table></div>';
+    close(); var ov=document.createElement('div'); ov.id='axOv'; ov.className='axov'; ov.innerHTML=h; ov.addEventListener('click',function(e){ if(e.target===ov) close(); }); document.body.appendChild(ov);
+  }
+
+  /* ---- one-click fixes (site side only; AX is never touched) ---- */
+  function canEditSite(){ try{ return typeof hasPermission==='function' && (hasPermission('edit')||hasPermission('all')); }catch(e){ return false; } }
+  function userName(){ try{ return (State.currentUser&&State.currentUser.username)||'-'; }catch(e){ return '-'; } }
+  function writeEdit(t,patch,note){
+    var hist=Array.isArray(t.editHistory)?t.editHistory.slice():[];
+    hist.push({before:{from:t.from,to:t.to,date:t.date||'',timestamp:t.timestamp||null,items:t.items||null},editedBy:userName(),editedAt:new Date().toLocaleString('ar-EG'),timestamp:firebase.database.ServerValue.TIMESTAMP,note:note,source:'ax-fix'});
+    var upd={}; Object.keys(patch).forEach(function(k){ upd[k]=patch[k]; });
+    upd.edited=true; upd.editedBy=userName(); upd.editedAt=firebase.database.ServerValue.TIMESTAMP; upd.editHistory=hist;
+    return db.ref('transfers/'+t.id).update(upd).then(function(){
+      Object.keys(patch).forEach(function(k){ t[k]=patch[k]; });
+      t.edited=true; t.editedBy=userName(); t.editedAt=Date.now(); t.editHistory=hist;
+      try{ UI.renderTransfers(); }catch(e){}
+      refresh(t.id);
+      try{ UI.toast('✅ '+note,'success'); }catch(e){}
+      try{ SystemLog.add('EditTransfer',userName(),note); }catch(e){}
+    }).catch(function(err){ alert('فشل الحفظ: '+(err&&err.message||err)); });
+  }
+  function applyDate(id,day){
+    var t=(State.transfers||[]).find(function(x){return x.id===id;}); if(!t||!canEditSite()) return;
+    if(!confirm('تغيير تاريخ التحويلة على السايت من '+(t.date||dayOf(t))+' إلى '+day+' (تاريخ AX)؟\nالتعديل يتسجل في سجل تعديلات التحويلة.')) return;
+    var ts=EgyptClock.localToTimestamp(day,'12:00'); if(!Number.isFinite(ts)){ alert('تاريخ غير صحيح'); return; }
+    writeEdit(t,{date:EgyptClock.formatDate(ts),dateISO:day,timestamp:ts},'تعديل تاريخ التحويلة لمطابقة AX → '+day);
+  }
+  function applyQty(id){
+    var t=(State.transfers||[]).find(function(x){return x.id===id;}); if(!t||!canEditSite()) return;
+    var r=computeAll()[id]; if(!r||!r.cmp) return;
+    var b2i={}, rowBy={};
+    r.cmp.list.forEach(function(a){ a.l.forEach(function(l){ b2i[bcKey(l.i)]=l.i; (l.b||[]).forEach(function(b){ b2i[bcKey(b)]=l.i; }); }); });
+    r.cmp.rows.forEach(function(x){ rowBy[x.item]=x; });
+    var seen={}, out=[], ch=0, del=0, add=0;
+    asTransferItemArray(t.items).forEach(function(it){
+      var iid=b2i[bcKey(it.barcode)]; if(!iid){ out.push(it); return; }
+      var row=rowBy[iid]; if(!row||row.ok){ out.push(it); return; }
+      if(seen[iid]){ del++; return; } seen[iid]=true;
+      var q=row.ax; if(!(q>0)){ del++; return; }
+      var n={}; Object.keys(it).forEach(function(k){ n[k]=it[k]; });
+      if(Number(it.kilo)>0){ n.kilo=q; n.cartons=0; n.boxes=0; n.pieces=0; } else { n.cartons=0; n.boxes=0; n.pieces=q; n.kilo=0; }
+      n.total=q; out.push(n); ch++;
+    });
+    r.cmp.rows.forEach(function(x){
+      if(!x.ok && !seen[x.item] && x.site===0 && x.ax>0){
+        var bc=(x.bcs&&x.bcs[0])||x.item; out.push({barcode:String(bc),name:x.name||x.item,cartons:0,boxes:0,pieces:x.ax,kilo:0,expire:'',total:x.ax}); add++;
+      }
+    });
+    if(!ch&&!del&&!add){ alert('لا يوجد ما يُعدَّل.'); return; }
+    var msg='تطبيق كميات AX على التحويلة على السايت:\n• تعديل كمية '+ch+' صنف\n• إضافة '+add+' صنف موجود على AX وغير موجود على السايت\n• حذف '+del+' صنف/سطر مكرر أو كميته صفر على AX';
+    if(r.cmp.unknown.length) msg+='\n(لن يتغير '+r.cmp.unknown.length+' صنف باركوده غير موجود في تحويلة AX)';
+    msg+='\nالكميات تُسجَّل بالقطع. التعديل يتسجل في سجل التعديلات. متابعة؟';
+    if(!confirm(msg)) return;
+    writeEdit(t,{items:out},'تطبيق كميات AX على التحويلة (تعديل '+ch+' • إضافة '+add+' • حذف '+del+')');
+  }
 
   function iconsHtml(id,st){
     var tip = st==='ok'?'مطابقة لـAX':st==='w'?'فيه فرق عن AX':st==='x'?'غير موجودة على AX':'لا توجد بيانات';
@@ -41306,14 +41449,15 @@ html:root body .tab-btn[data-tab="expo"]{order:23}
     if(head && !head.querySelector('.ax-th')){ var th=document.createElement('th'); th.className='ax-th'; th.textContent='مطابقة AX'; head.insertBefore(th, head.lastElementChild); }
     var cont=table.closest('.table-container')||table.parentNode;
     var chips=document.getElementById('axChips');
-    if(!chips){ chips=document.createElement('div'); chips.id='axChips'; chips.className='axchips'; cont.parentNode.insertBefore(chips,cont); }
+    if(!chips){ var sm=document.createElement('div'); sm.id='axSum'; sm.className='axsum'; cont.parentNode.insertBefore(sm,cont); chips=document.createElement('div'); chips.id='axChips'; chips.className='axchips'; cont.parentNode.insertBefore(chips,cont); }
     return chips;
   }
   function paintChips(chips,counts){
     var syncTxt = AX.meta&&AX.meta.syncedAt ? ('آخر مزامنة AX: '+new Date(Number(AX.meta.syncedAt)).toLocaleString('ar-EG')) : 'لم تتم مزامنة تحويلات AX بعد';
     if(AX.meta&&AX.meta.error) syncTxt+=' • تنبيه: '+AX.meta.error;
     function b(k,l){ return '<button class="'+(AX.filter===k?'on':'')+'" onclick="AxTransferLink.setFilter(\''+k+'\')">'+l+'</button>'; }
-    chips.innerHTML = b('all','الكل ('+counts.all+')') + b('ok','✔ مطابقة ('+counts.ok+')') + b('w','! فيها فرق ('+counts.w+')') + b('x','✖ غير موجودة ('+counts.x+')')
+    chips.innerHTML = b('all','الكل ('+counts.all+')') + b('ok','✔ مطابقة ('+counts.ok+')') + b('w','! فيها فرق ('+counts.w+')') + b('x','✖ غير موجودة ('+counts.x+')') + b('a','AX فقط ('+(counts.a||0)+')')
+      + '<button onclick="AxTransferLink.exportDiff()">⬇ تصدير الفروقات (Excel)</button>'
       + '<button onclick="AxTransferLink.requestSync(this)">🔄 مزامنة من AX</button>'
       + '<label style="font-size:12px">فرق التاريخ المسموح <select onchange="AxTransferLink.setTol(this.value)" style="font:inherit;font-size:12px">'+[0,1,2,3].map(function(n){return '<option value="'+n+'"'+(TOL===n?' selected':'')+'>'+(n===0?'نفس اليوم':n+' يوم')+'</option>';}).join('')+'</select></label>'
       + '<span class="axi">'+esc(syncTxt)+'</span>';
@@ -41323,11 +41467,18 @@ html:root body .tab-btn[data-tab="expo"]{order:23}
   TransferAnalytics.renderTransfersList = function(filtered){
     var self=this, chips=ensureChrome();
     if(!AX.data && !AX.loading && !AX.meta){ loadAx().then(function(){ try{ self.renderAll(); }catch(e){} }); }
-    var res=computeAll(), counts={all:filtered.length,ok:0,w:0,x:0};
+    var res=computeAll(), counts={all:filtered.length,ok:0,w:0,x:0,a:axOnlyList().length};
     filtered.forEach(function(t){ var r=res[t.id]; if(r&&counts[r.state]!==undefined) counts[r.state]++; });
-    var list = AX.filter==='all' ? filtered : filtered.filter(function(t){ var r=res[t.id]; return r && r.state===AX.filter; });
+    var list = (AX.filter==='all'||AX.filter==='a') ? filtered : filtered.filter(function(t){ var r=res[t.id]; return r && r.state===AX.filter; });
     origRender.call(this,list);
-    if(chips) paintChips(chips,counts);
+    if(chips){ paintChips(chips,counts); var sm=document.getElementById('axSum'); if(sm) sm.innerHTML=summaryHtml(filtered,res); }
+    var cont=chips&&chips.nextElementSibling, box=document.getElementById('axOnlyBox');
+    if(AX.filter==='a' && cont){
+      cont.style.display='none';
+      if(!box){ box=document.createElement('div'); box.id='axOnlyBox'; cont.parentNode.insertBefore(box,cont.nextSibling); }
+      box.innerHTML=axOnlyHtml(); return;
+    }
+    if(cont) cont.style.display=''; if(box) box.remove();
     var body=document.getElementById('analyticsTransfersBody'); if(!body) return;
     var sorted=[...list].sort(function(a,b){return (b.timestamp||0)-(a.timestamp||0);}).slice(0,100);
     var rows=body.querySelectorAll('tr');
@@ -41353,7 +41504,14 @@ html:root body .tab-btn[data-tab="expo"]{order:23}
       h+='</tbody></table>';
     } else if(r.state==='x' && AX.data){
       var near=AX.data.filter(function(a){ return locMatch(t.from,a.f,a.fn)&&locMatch(t.to,a.t,a.tn)&&axDays(a).some(function(d){return day&&dayDiff(d,day)<=3;}); });
+      r.dateFix=near.filter(function(a){return compare(t,[a]).qtyOk && axDay(a);}).map(axDay).filter(function(v,i,ar){return ar.indexOf(v)===i;});
       if(near.length) h+='<div class="sub" style="margin-top:8px">تحويلات AX لنفس المسار في تواريخ قريبة (لن تُعتبر مطابقة لأن التاريخ مختلف):<br>'+near.map(function(a){var c=compare(t,[a]);return esc(a.id+' • '+axDays(a).filter(function(v,i,arr){return arr.indexOf(v)===i;}).join('، ')+' • '+(a.l.length)+' صنف')+(c.qtyOk?' <b style="color:#16a34a">• نفس الأصناف والكميات</b>':'');}).join('<br>')+'</div>';
+    }
+    if(canEditSite()){
+      var acts='';
+      if(r.cmp && !r.cmp.qtyOk) acts+='<button class="axfix" onclick="AxTransferLink.applyQty(\''+esc(id)+'\')">تطبيق كميات AX على السايت</button>';
+      (r.dateFix||[]).forEach(function(d){ acts+='<button class="axfix s" onclick="AxTransferLink.applyDate(\''+esc(id)+'\',\''+d+'\')">اعتبرها بتاريخ AX ('+d+')</button>'; });
+      if(acts) h+='<div class="axacts">'+acts+'<div class="sub">يعدّل التحويلة على السايت فقط (لا يلمس AX) ويسجّل في سجل التعديلات.</div></div>';
     }
     h+='</div>';
     close(); var ov=document.createElement('div'); ov.id='axOv'; ov.className='axov'; ov.innerHTML=h; ov.addEventListener('click',function(e){ if(e.target===ov) close(); }); document.body.appendChild(ov);
@@ -41379,7 +41537,7 @@ html:root body .tab-btn[data-tab="expo"]{order:23}
     try{ if(document.getElementById('analyticsDateFrom')) TransferAnalytics.renderAll(); }catch(e){}
     try{ if(document.getElementById('axOv') && _lastDetail){ var d=_lastDetail; _close0(); _detail0(d); _lastDetail=d; } }catch(e){}
   }
-  window.AxTransferLink = { refresh:refresh, detail:detail, close:close, requestSync:requestSync, reload:function(){ return loadAx(true).then(function(){ TransferAnalytics.renderAll(); }); },
+  window.AxTransferLink = { applyQty:applyQty, applyDate:applyDate, exportDiff:exportDiff, axOnlyDetail:axOnlyDetail, refresh:refresh, detail:detail, close:close, requestSync:requestSync, reload:function(){ return loadAx(true).then(function(){ TransferAnalytics.renderAll(); }); },
     setFilter:function(k){ AX.filter=k; TransferAnalytics.renderAll(); }, setTol:function(v){ TOL=Math.max(0,Math.min(3,parseInt(v,10)||0)); try{localStorage.setItem('axTol',String(TOL));}catch(e){} TransferAnalytics.renderAll(); }, _compute:computeAll, _state:AX, _locMatch:locMatch };
   document.addEventListener('keydown',function(e){ if(e.key==='Escape') close(); });
   /* refresh AX data whenever the agent publishes a new transfers sync */
