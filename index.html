@@ -7650,6 +7650,8 @@ oninput="this.value=this.value.replace(/[^0-9.]/g,'').replace(/(\..*)\./g,'$1')"
                     <div id="fingerprintSabahSubPermsNew" style="display:none" aria-hidden="true"></div>
                     <div id="pricingSubPermsNew" style="display:none" aria-hidden="true"></div>
                     <div id="expoSubPermsNew" style="display:none" aria-hidden="true"></div>
+                    <div id="viewSubPermsNew" style="display:none" aria-hidden="true"></div>
+                    <label class="permission-card fingerprint-perm-card" data-view-picker="new"><input type="checkbox" class="perm-checkbox" value="view" hidden><span><span aria-hidden="true">👁</span></span><span>رؤية</span><span class="fingerprint-perm-gear">⚙ الصفحات</span></label>
                     <label class="permission-card fingerprint-perm-card" data-expo-picker="new"><input type="checkbox" class="perm-checkbox" value="expo" hidden><span><span class="ui-icon-slot" data-icon="store" aria-hidden="true"></span></span><span>المعرض</span><span class="fingerprint-perm-gear">⚙ التفاصيل</span></label>
                     <label class="permission-card"><input type="checkbox" class="perm-checkbox" value="attendance" hidden><span><span class="ui-icon-slot" data-icon="fingerprint" aria-hidden="true"></span></span><span>الحضور</span></label>
                     <label class="permission-card"><input type="checkbox" class="perm-checkbox" value="products" hidden><span><span class="ui-icon-slot" data-icon="box" aria-hidden="true"></span></span><span>التواريخ</span></label>
@@ -8458,6 +8460,10 @@ style="position:fixed;inset:0;background:rgba(0,0,0,.6);display:none;align-items
           <input type="checkbox" class="perm-checkbox" value="expo"> المعرض <span class="fingerprint-perm-gear">⚙ التفاصيل</span>
         </label>
         <div id="expoSubPermsEdit" style="display:none" aria-hidden="true"></div>
+        <label class="fingerprint-perm-card" data-view-picker="edit" style="display:flex;align-items:center;justify-content:center;gap:7px;cursor:pointer;border:1px solid rgba(255,255,255,.10);background:rgba(255,255,255,.035);border-radius:9px;padding:10px;">
+          <input type="checkbox" class="perm-checkbox" value="view"> 👁 رؤية <span class="fingerprint-perm-gear">⚙ الصفحات</span>
+        </label>
+        <div id="viewSubPermsEdit" style="display:none" aria-hidden="true"></div>
         <label><input type="checkbox" value="prices"> الأسعار</label>
         <label>
 <input type="checkbox" value="transfers">
@@ -15603,6 +15609,7 @@ SystemLog.add("ExportExcel", State.currentUser?.username || "-", "تصدير ت�
           FingerprintSabahPermissionPicker._ensureHiddenInputs('edit');
           if (typeof PricingPermissionPicker !== 'undefined') PricingPermissionPicker._ensureHiddenInputs('edit');
           if (typeof ExpoPermissionPicker !== 'undefined') ExpoPermissionPicker._ensureHiddenInputs('edit');
+          if (window.ViewPermissionPicker) ViewPermissionPicker._ensure('edit');
 
           const allSelected = (user.permissions || []).includes("all");
           modal.querySelectorAll("input").forEach(c => {
@@ -15612,6 +15619,7 @@ SystemLog.add("ExportExcel", State.currentUser?.username || "-", "تصدير ت�
           FingerprintSabahPermissionPicker._set('edit', user.permissions || []);
           if (typeof PricingPermissionPicker !== 'undefined') PricingPermissionPicker._set('edit', user.permissions || []);
           if (typeof ExpoPermissionPicker !== 'undefined') ExpoPermissionPicker._set('edit', user.permissions || []);
+          if (window.ViewPermissionPicker) ViewPermissionPicker._set('edit', user.permissions || []);
 
           const allCb = modal.querySelector('input[value="all"]');
           if (allCb) {
@@ -16365,7 +16373,7 @@ window.addEventListener('resize', () => {
 
         setCurrentUser(user, options = {}) {
             State.currentUser = Object.freeze({ ...user });
-            State.securePermissions = Object.freeze([...(user.permissions || [])]);
+            State.securePermissions = Object.freeze(window.ViewOnly ? ViewOnly.augment(user.permissions || []) : [...(user.permissions || [])]);
             try { UserJourneyService.start(user, options); } catch (journeyErr) { console.warn("[UserJourney] session start failed", journeyErr); }
             try { NotificationService.bindUser(user); } catch (_) {}
             // تطبيق الأندرويد: ربط الهاتف بالمستخدم (التتبع يفضل شغال حتى بعد تسجيل الخروج)
@@ -16630,7 +16638,7 @@ const PermissionService = {
 
 apply(){
 
-let perms = State.currentUser.permissions || []
+let perms = window.ViewOnly ? ViewOnly.augment(State.currentUser.permissions || []) : (State.currentUser.permissions || [])
 
 let firstTab = null
 
@@ -17287,6 +17295,12 @@ closeEdit()
 // inventoryBalances هو رصيد الدفعات الفعلي، وinventoryMovements سجل الحركة.
 // رصيد المخزن مستقل: لا يُنسخ أي شيء من products/صفحة التواريخ؛ تفعيل الربط يكتب metadata فقط والجرد يُدخل عبر Excel/التوريد.
 // ============================================================
+/* ============================================================
+   مفتاح الترابط بين «التحويلات» و«المخازن» (مخزن باب 40).
+   enabled:false  => التحويلات (حفظ/تعديل/حذف) لا تقرأ ولا تغيّر أرصدة المخازن.
+   لإعادة الترابط غيّر القيمة إلى true.
+   ============================================================ */
+window.TransferInventoryLink = window.TransferInventoryLink || { enabled:false };
 const InventoryService = {
   describeFirebaseError(err) {
     const code = err?.code || (err?.name && err.name !== 'Error' ? err.name : '');
@@ -18498,7 +18512,8 @@ async save(){
   let transferRef = null;
   let transferId = null;
   let commitState = 'not-committed'; // not-committed | committed | unknown
-  let inventoryStockRequired = InventoryService.affectsTrackedStock(from,to);
+  const inventoryTouchesTracked = InventoryService.affectsTrackedStock(from,to);
+  let inventoryStockRequired = inventoryTouchesTracked && TransferInventoryLink.enabled;
   try {
     if(inventoryStockRequired) {
       inventoryControlActive = await InventoryService.isMigrationComplete();
@@ -18530,6 +18545,7 @@ async save(){
       inventoryStockProcessed:!!inventoryStockApplied, inventoryStockOperationId:inventoryStockApplied?transferId:null
     };
 
+    if(!TransferInventoryLink.enabled && inventoryTouchesTracked){ rootUpdates[`transfers/${transferId}`].inventoryUnlinked = true; }
     // حافظ على مرآة المنتجات الحالية كما هي، مع تجميع السطر المكرر للصنف/الصلاحية.
     const groupedItems = new Map();
     transferItems.forEach((item,index)=>{
@@ -18751,7 +18767,8 @@ function saveTransferEdit(){
     edited: true,
     editedBy: State.currentUser?.username || '-',
     editedAt: firebase.database.ServerValue.TIMESTAMP,
-    editHistory: newHistory
+    editHistory: newHistory,
+    ...((!TransferInventoryLink.enabled && (InventoryService.affectsTrackedStock(t.from,t.to) || InventoryService.affectsTrackedStock(newFrom,newTo))) ? {inventoryUnlinkedEdit:true} : {})
   })
     .then(() => {
       const stateT = State.transfers.find(x => x.id === tid);
@@ -19077,7 +19094,7 @@ function getTransferEditDateValue(t){
 function editTransferItems(id){
 
 const _inventoryLinkedTransfer = (State.transfers || []).find(x => String(x.id) === String(id));
-if(_inventoryLinkedTransfer?.inventoryStockProcessed) { UI.toast('هذا التحويل أثّر على أرصدة المخزون. لا يمكن تعديله مباشرة حتى لا تختل الأرصدة؛ صحّح الحركة بتحويل عكسي موثق.','warning',8000); return; }
+if(_inventoryLinkedTransfer?.inventoryStockProcessed && TransferInventoryLink.enabled) { UI.toast('هذا التحويل أثّر على أرصدة المخزون. لا يمكن تعديله مباشرة حتى لا تختل الأرصدة؛ صحّح الحركة بتحويل عكسي موثق.','warning',8000); return; }
 
 if(!hasPermission("edit") && !hasPermission("all")){
 UI.toast("ليس لديك صلاحية التعديل","error")
@@ -22055,7 +22072,7 @@ function deleteTransfer(id){
   if(!transfer) return UI.toast('التحويل غير موجود أو تم حذفه بالفعل','warning');
   if(__transferDeleteInFlight.has(key)) return UI.toast('جاري معالجة حذف هذه التحويلة بالفعل، انتظر النتيجة ولا تكرر الضغط.','warning',5000);
 
-  showConfirm('هل تريد حذف التحويل؟ إذا كان قد أثّر على مخزن باب 40 فسيتم عكس أثر المخزون قبل حذف السجل. لن تُحذف بيانات الأصناف أو الأسعار من الصفحات الأخرى.', () => {
+  showConfirm(TransferInventoryLink.enabled ? 'هل تريد حذف التحويل؟ إذا كان قد أثّر على مخزن باب 40 فسيتم عكس أثر المخزون قبل حذف السجل. لن تُحذف بيانات الأصناف أو الأسعار من الصفحات الأخرى.' : 'هل تريد حذف التحويل؟ الترابط مع المخازن متوقف مؤقتاً، لذلك سيُحذف السجل فقط دون أي تغيير في أرصدة المخازن. لن تُحذف بيانات الأصناف أو الأسعار من الصفحات الأخرى.', () => {
     if(__transferDeleteInFlight.has(key)) return UI.toast('جاري معالجة حذف هذه التحويلة بالفعل.','warning',4000);
     __transferDeleteInFlight.add(key);
     (async () => {
@@ -22063,7 +22080,7 @@ function deleteTransfer(id){
       let stage = 'قراءة سجل حركة المخزون';
       let transferDeleted = false;
       try {
-        const opSnap = await db.ref(`inventoryStockOperations/${key}`).once('value');
+        const opSnap = TransferInventoryLink.enabled ? await db.ref(`inventoryStockOperations/${key}`).once('value') : { val: () => null };
         const op = opSnap.val();
         if(op && ['completed','reversalFailed','reversing'].includes(op.status)) {
           stage = 'عكس حركة المخزون إلى مخزن باب 40';
@@ -22079,7 +22096,7 @@ function deleteTransfer(id){
           throw new Error(`لا يمكن حذف التحويل الآن لأن حركة المخزون حالتها ${op.status}. لم يتم حذف سجل التحويل.`);
         } else if(op && ['reversed','reset-cleared'].includes(op.status)) {
           stockReversed = op.status === 'reversed';
-        } else if(!op && transfer.inventoryStockProcessed) {
+        } else if(!op && transfer.inventoryStockProcessed && TransferInventoryLink.enabled) {
           const metaSnap = await db.ref('inventoryMeta/openingMigrationBab40V2').once('value');
           const meta = metaSnap.val() || {};
           if(meta.mode !== 'explicit-reset-empty') {
@@ -27412,7 +27429,7 @@ UI.renderTransfers()
                         if(oldPerms !== newPerms) {
                             // الصلاحيات اتغيرت - نحدث بدون redirect
                             State.currentUser = Object.freeze({ ...updatedUser });
-                            State.securePermissions = Object.freeze([...(updatedUser.permissions || [])]);
+                            State.securePermissions = Object.freeze(window.ViewOnly ? ViewOnly.augment(updatedUser.permissions || []) : [...(updatedUser.permissions || [])]);
                             PermissionService.apply();
                             UI.toast("تم تحديث صلاحياتك", "info");
                         }
@@ -41149,7 +41166,7 @@ html:root body .tab-btn[data-tab="expo"]{order:23}
     'الثلاجة': ['الثلاجة'],
     'القاهرة': ['القاهرة','cairo']
   };
-  var AX = { map:DEF_MAP, data:null, meta:null, loading:null, filter:'all', cache:null, cacheKey:'' };
+  var AX = { map:DEF_MAP, data:null, meta:null, links:{}, loading:null, filter:'all', cache:null, cacheKey:'' };
 
   function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
   function norm(s){ return String(s||'').toLowerCase().replace(/[ً-ْـ]/g,'').replace(/[أإآ]/g,'ا').replace(/ى/g,'ي').replace(/ة/g,'ه').replace(/\s+/g,''); }
@@ -41177,8 +41194,10 @@ html:root body .tab-btn[data-tab="expo"]{order:23}
     AX.loading = Promise.all([
       db.ref('axTransfersMeta').once('value'),
       db.ref('axTransfers').once('value'),
-      db.ref('settings/axTransferMap').once('value').catch(function(){return null;})
+      db.ref('settings/axTransferMap').once('value').catch(function(){return null;}),
+      db.ref('axLinks').once('value').catch(function(){return null;})
     ]).then(function(r){
+      AX.links = (r[3] && r[3].val && r[3].val()) || {};
       AX.meta = r[0].val()||null;
       var raw = r[1].val()||{};
       AX.data = Object.keys(raw).map(function(k){ var e=raw[k]; e._k=k; e.l = Array.isArray(e.l)?e.l:(e.l?Object.keys(e.l).map(function(x){return e.l[x];}):[]); e.l.forEach(function(l){ l.b = Array.isArray(l.b)?l.b:(l.b?Object.keys(l.b).map(function(x){return l.b[x];}):[]); }); return e; });
@@ -41253,7 +41272,7 @@ html:root body .tab-btn[data-tab="expo"]{order:23}
   }
   function computeAll(){
     var ts = (State.transfers||[]);
-    var key=(AX.meta&&AX.meta.syncedAt)+'|'+(AX.data?AX.data.length:0)+'|'+TOL+'|'+sig(ts);
+    var key=(AX.meta&&AX.meta.syncedAt)+'|'+(AX.data?AX.data.length:0)+'|'+TOL+'|'+sig(ts)+'|'+Object.keys(AX.links||{}).map(function(k){return k+'='+((AX.links[k]||{}).k||'');}).join(',');
     if(AX.cache && AX.cacheKey===key) return AX.cache;
     var res={}, haveData = !!(AX.meta && AX.meta.syncedAt && AX.data);
     if(!haveData){ ts.forEach(function(t){ res[t.id]={state:'n',why:'لم تتم مزامنة تحويلات AX بعد (شغّل الأداة v1.6 واضغط «مزامنة من AX»).'}; }); AX.used={}; AX.cache=res; AX.cacheKey=key; return res; }
@@ -41261,9 +41280,19 @@ html:root body .tab-btn[data-tab="expo"]{order:23}
     var used={}, pending=[];
     var sorted=ts.slice().sort(function(a,b){return (a.timestamp||0)-(b.timestamp||0);});
     function candsOf(t,day){ return AX.data.filter(function(a){ return !used[a._k] && locMatch(t.from,a.f,a.fn) && locMatch(t.to,a.t,a.tn) && dayOk(day,a); }); }
-    function finish(t,c){ c.list.forEach(function(a){ used[a._k]=true; }); var ok=c.qtyOk&&!c.notShipped&&!c.notReceived; res[t.id]={state:ok?'ok':'w',cmp:c,why:reasonsOf(c)}; }
+    function minDiff(t,c){ var day=dayOf(t); if(!day) return 0; var m=99; c.list.forEach(function(a){ axDays(a).forEach(function(d){ var x=dayDiff(d,day); if(x<m) m=x; }); }); return m===99?0:m; }
+    function finish(t,c,extra){ c.list.forEach(function(a){ used[a._k]=true; }); var ok=c.qtyOk&&!c.notShipped&&!c.notReceived; res[t.id]={state:ok?'ok':'w',cmp:c,why:reasonsOf(c),dd:minDiff(t,c)}; if(extra){ Object.keys(extra).forEach(function(k){ res[t.id][k]=extra[k]; }); } }
+    var axByKey={}; AX.data.forEach(function(a){ axByKey[a._k]=a; });
+    var linked={};
+    /* pass 0: manual links (a person said "this site transfer = that AX transfer") */
+    sorted.forEach(function(t){
+      var lk=AX.links&&AX.links[t.id]; if(!lk||!lk.k) return;
+      var a=axByKey[lk.k]; if(!a||used[a._k]) return;
+      var c=compare(t,[a]); finish(t,c,{link:'manual',linkBy:lk.by||'',linkAt:lk.at||0,linkNote:lk.note||''}); linked[t.id]=1;
+    });
     /* pass 1: exact quantity matches only (so a partial match can never steal another transfer's AX order) */
     sorted.forEach(function(t){
+      if(linked[t.id]) return;
       var day=dayOf(t);
       if(!day || (t.timestamp && t.timestamp < windowStart)){ res[t.id]={state:'n',why:'التحويلة خارج فترة مزامنة AX ('+(AX.meta.days||45)+' يوم).'}; return; }
       var cands=candsOf(t,day), perfect=null;
@@ -41271,19 +41300,33 @@ html:root body .tab-btn[data-tab="expo"]{order:23}
       if(!perfect && cands.length>1){ var u=compare(t,cands); if(u.qtyOk) perfect=u; }
       if(perfect) finish(t,perfect); else pending.push({t:t,day:day});
     });
-    /* pass 2: the rest -> best partial match on what is left, otherwise not found */
+    /* pass 1b: automatic match with a date difference (<= AUTO_DAYS) when items & quantities are identical and the choice is unambiguous */
+    var AUTO_DAYS=3, claim={}, autoPairs=[];
     pending.forEach(function(p){
-      var t=p.t, cands=candsOf(t,p.day);
-      if(!cands.length){
-        var near=AX.data.filter(function(a){ return locMatch(t.from,a.f,a.fn)&&locMatch(t.to,a.t,a.tn)&&axDays(a).some(function(d){return dayDiff(d,p.day)<=3;}); });
-        var same=null; near.forEach(function(a){ var c=compare(t,[a]); if(c.qtyOk && !same) same=a; });
-        var why='لا توجد تحويلة على AX من '+t.from+' إلى '+t.to+' بتاريخ '+p.day+'.';
-        if(same) why+=' ⚠ لكن يوجد تحويلة '+same.id+' بنفس الأصناف والكميات بتاريخ مختلف ('+axDays(same).filter(function(v,i,arr){return arr.indexOf(v)===i;}).join('، ')+') — يمكنك زيادة «فرق التاريخ» من أعلى الصفحة.';
-        res[t.id]={state:'x',cands:[],near:near,why:why}; return;
-      }
-      var best=null; cands.forEach(function(a){ var c=compare(t,[a]); if(!best||c.score>best.score) best=c; });
-      if(cands.length>1){ var u=compare(t,cands); if(u.score>best.score) best=u; }
-      finish(t,best);
+      var t=p.t, ok=[];
+      AX.data.forEach(function(a){ if(used[a._k]) return; if(!(locMatch(t.from,a.f,a.fn)&&locMatch(t.to,a.t,a.tn))) return;
+        var m=99; axDays(a).forEach(function(d){ var x=dayDiff(d,p.day); if(x<m) m=x; }); if(m>AUTO_DAYS) return;
+        var c=compare(t,[a]); if(c.qtyOk) ok.push({a:a,c:c,m:m}); });
+      p.auto=ok; ok.forEach(function(o){ (claim[o.a._k]=claim[o.a._k]||[]).push(p); });
+    });
+    pending=pending.filter(function(p){
+      if(p.auto.length===1 && claim[p.auto[0].a._k].length===1 && !used[p.auto[0].a._k]){ finish(p.t,p.auto[0].c,{link:'auto'}); return false; }
+      return true;
+    });
+    /* pass 2: the rest -> global best partial match (highest score, then nearest date); otherwise not found */
+    var pairs=[];
+    pending.forEach(function(p){ candsOf(p.t,p.day).forEach(function(a){ var c=compare(p.t,[a]); var m=99; axDays(a).forEach(function(d){ var x=dayDiff(d,p.day); if(x<m) m=x; }); if(c.score>0) pairs.push({p:p,a:a,c:c,m:m}); }); });
+    pairs.sort(function(x,y){ return (y.c.qtyOk?1:0)-(x.c.qtyOk?1:0) || y.c.score-x.c.score || x.m-y.m; });
+    var done={};
+    pairs.forEach(function(q){ var id=q.p.t.id; if(done[id]||used[q.a._k]) return; done[id]=1; finish(q.p.t,q.c); });
+    pending.forEach(function(p){
+      var t=p.t; if(done[t.id]) return;
+      var near=AX.data.filter(function(a){ return locMatch(t.from,a.f,a.fn)&&locMatch(t.to,a.t,a.tn)&&axDays(a).some(function(d){return dayDiff(d,p.day)<=3;}); });
+      var same=null; near.forEach(function(a){ var c=compare(t,[a]); if(c.qtyOk && !same) same=a; });
+      var why='لا توجد تحويلة على AX من '+t.from+' إلى '+t.to+' بتاريخ '+p.day+'.';
+      if(same){ var by=null; Object.keys(res).forEach(function(k){ if(res[k].cmp && res[k].cmp.list.some(function(a){return a._k===same._k;})) by=k; });
+        why+=' ⚠ يوجد تحويلة '+same.id+' بنفس الأصناف والكميات بتاريخ مختلف ('+axDays(same).filter(function(v,i,arr){return arr.indexOf(v)===i;}).join('، ')+')'+(by?' لكنها مستخدمة لمطابقة تحويلة سايت أخرى.':' — اربطها يدوياً من الزر أدناه.'); }
+      res[t.id]={state:'x',cands:[],near:near,why:why};
     });
     AX.used=used; AX.cache=res; AX.cacheKey=key; return res;
   }
@@ -41403,6 +41446,18 @@ html:root body .tab-btn[data-tab="expo"]{order:23}
       try{ SystemLog.add('EditTransfer',userName(),note); }catch(e){}
     }).catch(function(err){ alert('فشل الحفظ: '+(err&&err.message||err)); });
   }
+  function link(id,k){
+    var tr=(State.transfers||[]).find(function(x){return x.id===id;}), a=(AX.data||[]).find(function(x){return x._k===k;}); if(!tr||!a||!canEditSite()) return;
+    var cur=computeAll()[id], c=compare(tr,[a]);
+    var msg='ربط تحويلة السايت ('+(tr.date||dayOf(tr))+') بتحويلة AX رقم '+a.id+' (تواريخ AX: '+axDays(a).filter(function(v,i,ar){return ar.indexOf(v)===i;}).join('، ')+')؟\n'+(c.qtyOk?'الكميات متطابقة.':'تنبيه: في '+c.rows.filter(function(z){return !z.ok;}).length+' صنف بكمية مختلفة وستظهر علامة (!).')+'\nلا يتغير شيء في تاريخ السايت ولا في AX.';
+    if(!confirm(msg)) return;
+    var rec={k:k,axId:a.id,by:userName(),at:Date.now()};
+    db.ref('axLinks/'+id).set(rec).then(function(){ AX.links=AX.links||{}; AX.links[id]=rec; try{ SystemLog.add('AxLink',userName(),'ربط تحويلة سايت بتحويلة AX '+a.id); }catch(e){} refresh(id); try{ UI.toast('🔗 تم الربط','success'); }catch(e){} }).catch(function(err){ alert('فشل الربط: '+(err&&err.message||err)); });
+  }
+  function unlink(id){
+    if(!canEditSite()) return; if(!confirm('فك الربط اليدوي لهذه التحويلة؟')) return;
+    db.ref('axLinks/'+id).remove().then(function(){ if(AX.links) delete AX.links[id]; try{ SystemLog.add('AxUnlink',userName(),'فك ربط تحويلة سايت'); }catch(e){} refresh(id); }).catch(function(err){ alert('فشل: '+(err&&err.message||err)); });
+  }
   function applyDate(id,day){
     var t=(State.transfers||[]).find(function(x){return x.id===id;}); if(!t||!canEditSite()) return;
     if(!confirm('تغيير تاريخ التحويلة على السايت من '+(t.date||dayOf(t))+' إلى '+day+' (تاريخ AX)؟\nالتعديل يتسجل في سجل تعديلات التحويلة.')) return;
@@ -41438,9 +41493,13 @@ html:root body .tab-btn[data-tab="expo"]{order:23}
     writeEdit(t,{items:out},'تطبيق كميات AX على التحويلة (تعديل '+ch+' • إضافة '+add+' • حذف '+del+')');
   }
 
-  function iconsHtml(id,st){
+  function iconsHtml(id,st,r){
     var tip = st==='ok'?'مطابقة لـAX':st==='w'?'فيه فرق عن AX':st==='x'?'غير موجودة على AX':'لا توجد بيانات';
-    return '<span class="axl '+(st==='n'?'n':'')+'" onclick="AxTransferLink.detail(\''+esc(id)+'\')" title="'+tip+'"><i class="x'+(st==='x'?' on':'')+'">✖</i><i class="w'+(st==='w'?' on':'')+'">!</i><i class="ok'+(st==='ok'?' on':'')+'">✔</i></span>';
+    var bd='';
+    if(r && r.link==='manual'){ tip+=' • مربوطة يدوياً'+(r.dd?(' (فرق '+r.dd+' يوم)'):''); bd='<i class="lk" style="background:#2563eb;color:#fff;opacity:1;width:auto;padding:0 5px;border-radius:11px;font-size:11px">🔗'+(r.dd?'±'+r.dd:'')+'</i>'; }
+    else if(r && r.link==='auto' && r.dd){ tip+=' • مطابقة بفرق تاريخ '+r.dd+' يوم'; bd='<i class="lk" style="background:#0d9488;color:#fff;opacity:1;width:auto;padding:0 5px;border-radius:11px;font-size:11px">±'+r.dd+'</i>'; }
+    else if(r && r.dd && st!=='x' && st!=='n'){ tip+=' • فرق تاريخ '+r.dd+' يوم'; bd='<i class="lk" style="background:#d97706;color:#fff;opacity:1;width:auto;padding:0 5px;border-radius:11px;font-size:11px">±'+r.dd+'</i>'; }
+    return '<span class="axl '+(st==='n'?'n':'')+'" onclick="AxTransferLink.detail(\''+esc(id)+'\')" title="'+tip+'"><i class="x'+(st==='x'?' on':'')+'">✖</i><i class="w'+(st==='w'?' on':'')+'">!</i><i class="ok'+(st==='ok'?' on':'')+'">✔</i>'+bd+'</span>';
   }
 
   function ensureChrome(){
@@ -41483,7 +41542,7 @@ html:root body .tab-btn[data-tab="expo"]{order:23}
     var sorted=[...list].sort(function(a,b){return (b.timestamp||0)-(a.timestamp||0);}).slice(0,100);
     var rows=body.querySelectorAll('tr');
     if(sorted.length && rows.length===sorted.length){
-      rows.forEach(function(tr,i){ var t=sorted[i], r=res[t.id]||{state:'n'}; var td=document.createElement('td'); td.style.textAlign='center'; td.innerHTML=iconsHtml(t.id,r.state); tr.insertBefore(td, tr.lastElementChild); });
+      rows.forEach(function(tr,i){ var t=sorted[i], r=res[t.id]||{state:'n'}; var td=document.createElement('td'); td.style.textAlign='center'; td.innerHTML=iconsHtml(t.id,r.state,r); tr.insertBefore(td, tr.lastElementChild); });
     } else if(rows.length===1){ var c=rows[0].querySelector('td[colspan]'); if(c) c.setAttribute('colspan','7'); }
   };
 
@@ -41503,9 +41562,24 @@ html:root body .tab-btn[data-tab="expo"]{order:23}
       r.cmp.unknown.forEach(function(u){ h+='<tr class="bad"><td>'+esc(u.name||u.bc)+'<div class="sub">'+esc(u.bc)+' • غير موجود في تحويلة AX</div></td><td>'+fmtQ(u.qty)+'</td><td>0</td><td>'+fmtQ(u.qty)+'</td></tr>'; });
       h+='</tbody></table>';
     } else if(r.state==='x' && AX.data){
-      var near=AX.data.filter(function(a){ return locMatch(t.from,a.f,a.fn)&&locMatch(t.to,a.t,a.tn)&&axDays(a).some(function(d){return day&&dayDiff(d,day)<=3;}); });
-      r.dateFix=near.filter(function(a){return compare(t,[a]).qtyOk && axDay(a);}).map(axDay).filter(function(v,i,ar){return ar.indexOf(v)===i;});
-      if(near.length) h+='<div class="sub" style="margin-top:8px">تحويلات AX لنفس المسار في تواريخ قريبة (لن تُعتبر مطابقة لأن التاريخ مختلف):<br>'+near.map(function(a){var c=compare(t,[a]);return esc(a.id+' • '+axDays(a).filter(function(v,i,arr){return arr.indexOf(v)===i;}).join('، ')+' • '+(a.l.length)+' صنف')+(c.qtyOk?' <b style="color:#16a34a">• نفس الأصناف والكميات</b>':'');}).join('<br>')+'</div>';
+      var near0=AX.data.filter(function(a){ return locMatch(t.from,a.f,a.fn)&&locMatch(t.to,a.t,a.tn)&&axDays(a).some(function(d){return day&&dayDiff(d,day)<=3;}); });
+      r.dateFix=near0.filter(function(a){return compare(t,[a]).qtyOk && axDay(a);}).map(axDay).filter(function(v,i,ar){return ar.indexOf(v)===i;});
+    }
+    if(r.link==='manual'){ h+='<div class="sub" style="margin-top:6px">🔗 مربوطة يدوياً بتحويلة AX '+esc(r.cmp.list.map(function(a){return a.id;}).join('، '))+(r.dd?' (فرق تاريخ '+r.dd+' يوم)':'')+(r.linkBy?' • بواسطة '+esc(r.linkBy):'')+'</div>'; }
+    else if(r.link==='auto'){ h+='<div class="sub" style="margin-top:6px">↔ مطابقة تلقائية بفرق تاريخ '+r.dd+' يوم (نفس الأصناف والكميات تماماً ولا توجد تحويلة أخرى محتملة).</div>'; }
+    if(AX.data && (r.state==='x'||r.state==='w'||r.link)){
+      var curKeys={}; if(r.cmp) r.cmp.list.forEach(function(a){ curKeys[a._k]=1; });
+      var owner={}; Object.keys(computeAll()).forEach(function(k){ var q=computeAll()[k]; if(q.cmp) q.cmp.list.forEach(function(a){ owner[a._k]=k; }); });
+      var nl=AX.data.filter(function(a){ return locMatch(t.from,a.f,a.fn)&&locMatch(t.to,a.t,a.tn)&&day&&axDays(a).some(function(d){return dayDiff(d,day)<=7;}); })
+        .map(function(a){ var m=99; axDays(a).forEach(function(d){ var x=dayDiff(d,day); if(x<m) m=x; }); return {a:a,m:m,c:compare(t,[a])}; })
+        .sort(function(x,y){ return (y.c.qtyOk?1:0)-(x.c.qtyOk?1:0) || y.c.score-x.c.score || x.m-y.m; }).slice(0,8);
+      if(nl.length){
+        h+='<div class="sub" style="margin-top:10px"><b>تحويلات AX لنفس المسار خلال 7 أيام</b> (الأقرب في الأصناف أولاً):</div><table><thead><tr><th>رقم AX</th><th>التاريخ</th><th>أصناف</th><th>قطع</th><th>تطابق</th><th></th></tr></thead><tbody>';
+        nl.forEach(function(x){ var a=x.a, own=owner[a._k]&&owner[a._k]!==id, lk=curKeys[a._k]&&r.link==='manual';
+          h+='<tr class="'+(x.c.qtyOk?'good':'')+'"><td>'+esc(a.id)+'</td><td>'+esc(axDays(a).filter(function(v,i,ar){return ar.indexOf(v)===i;}).join('، '))+'</td><td>'+a.l.length+'</td><td>'+fmtQ(axTotal(a))+'</td><td>'+(x.c.qtyOk?'✔ كل الكميات':fmtQ(x.c.rows.filter(function(z){return z.ok;}).length)+' / '+x.c.rows.length+' صنف')+(own?'<div class="sub">مستخدمة لتحويلة سايت أخرى</div>':'')+'</td><td>'
+            +(canEditSite()?(lk?'<button class="axfix" onclick="AxTransferLink.unlink(\''+esc(id)+'\')">فك الربط</button>':'<button class="axfix s" onclick="AxTransferLink.link(\''+esc(id)+'\',\''+esc(a._k)+'\')">🔗 ربط</button>'):'')+'</td></tr>'; });
+        h+='</tbody></table>';
+      }
     }
     if(canEditSite()){
       var acts='';
@@ -41537,11 +41611,204 @@ html:root body .tab-btn[data-tab="expo"]{order:23}
     try{ if(document.getElementById('analyticsDateFrom')) TransferAnalytics.renderAll(); }catch(e){}
     try{ if(document.getElementById('axOv') && _lastDetail){ var d=_lastDetail; _close0(); _detail0(d); _lastDetail=d; } }catch(e){}
   }
-  window.AxTransferLink = { applyQty:applyQty, applyDate:applyDate, exportDiff:exportDiff, axOnlyDetail:axOnlyDetail, refresh:refresh, detail:detail, close:close, requestSync:requestSync, reload:function(){ return loadAx(true).then(function(){ TransferAnalytics.renderAll(); }); },
+  window.AxTransferLink = { link:link, unlink:unlink, applyQty:applyQty, applyDate:applyDate, exportDiff:exportDiff, axOnlyDetail:axOnlyDetail, refresh:refresh, detail:detail, close:close, requestSync:requestSync, reload:function(){ return loadAx(true).then(function(){ TransferAnalytics.renderAll(); }); },
     setFilter:function(k){ AX.filter=k; TransferAnalytics.renderAll(); }, setTol:function(v){ TOL=Math.max(0,Math.min(3,parseInt(v,10)||0)); try{localStorage.setItem('axTol',String(TOL));}catch(e){} TransferAnalytics.renderAll(); }, _compute:computeAll, _state:AX, _locMatch:locMatch };
   document.addEventListener('keydown',function(e){ if(e.key==='Escape') close(); });
   /* refresh AX data whenever the agent publishes a new transfers sync */
   try{ var seen=null; db.ref('axTransfersMeta/syncedAt').on('value',function(s){ var v=s.val()||null; if(seen!==null && v!==seen){ loadAx(true).then(function(){ try{TransferAnalytics.renderAll();}catch(e){} }); } seen=v; }); }catch(e){}
+})();
+</script>
+<script id="allosh-view-only">
+(function(){
+  'use strict';
+  var PFX='view:';
+  function A(x){ return Array.isArray(x)?x:[]; }
+  function pagesFromDom(){
+    return Array.prototype.map.call(document.querySelectorAll('.tab-btn[data-tab]'),function(b){
+      return {key:b.getAttribute('data-tab'), perm:PFX+b.getAttribute('data-tab'), label:(b.textContent||'').replace(/\s+/g,' ').trim()};
+    });
+  }
+  /* what a page needs in order to be displayed (the page permission + its internal tab permissions) */
+  function needsFor(tab){
+    var n=[tab];
+    try{
+      if(tab==='fingerprint-bazar'){ n.push('fingerprint'); A(FingerprintPermissionPicker.tabs).forEach(function(t){ n.push(t.perm); }); }
+      if(tab==='fingerprint-sabah'){ A(FingerprintSabahPermissionPicker.tabs).forEach(function(t){ n.push(t.perm); }); }
+      if(tab==='pricing'){ A(PricingPermissionPicker.tabs).forEach(function(t){ if(t.key!=='delete') n.push(t.perm); }); }
+      if(tab==='expo'){ A(ExpoPermissionPicker.tabs).forEach(function(t){ n.push(t.perm); }); }
+    }catch(e){}
+    return n;
+  }
+  var ViewOnly = {
+    _orig:[],
+    /* original permissions -> effective permissions (adds what the "رؤية" pages need to be shown) */
+    augment:function(perms){
+      var p=A(perms).slice(); this._orig=p.slice();
+      if(p.indexOf('all')>=0) return p;
+      p.forEach(function(x){ if(String(x).indexOf(PFX)===0){ needsFor(String(x).slice(PFX.length)).forEach(function(y){ if(p.indexOf(y)<0) p.push(y); }); } });
+      return p;
+    },
+    /* pages the user may only look at: has view:T but not the real permission for T */
+    tabs:function(){
+      var o=this._orig, set={}; if(o.indexOf('all')>=0) return set;
+      o.forEach(function(x){ x=String(x); if(x.indexOf(PFX)!==0) return; var t=x.slice(PFX.length);
+        var full=o.indexOf(t)>=0 || (t==='fingerprint-bazar'&&o.indexOf('fingerprint')>=0); if(!full) set[t]=1; });
+      return set;
+    },
+    currentTab:function(){
+      var els=document.querySelectorAll('.tab-content');
+      for(var i=0;i<els.length;i++){ if(els[i].style.display==='block') return String(els[i].id||'').replace(/^tab-/,''); }
+      return '';
+    },
+    active:function(){ var t=this.currentTab(); return !!(t && this.tabs()[t]); }
+  };
+  window.ViewOnly=ViewOnly;
+
+  /* ================= write guard (all Firebase writes) ================= */
+  var lastUser=0;
+  ['click','keydown','submit','change','touchend'].forEach(function(ev){ document.addEventListener(ev,function(){ lastUser=Date.now(); },true); });
+  var SAFE=['systemLogs','userActivityLogs','loginLogs','userSessions','presence','notificationTokens','tracking','userPrefs','priceSyncRequests','priceSync','syncRequestsV'];
+  function pathOf(ref){ try{ return decodeURIComponent(String(ref).replace(/^[a-z]+:\/\/[^\/]+\/?/i,'')).replace(/^\/+/,''); }catch(e){ return ''; } }
+  function safePath(p){
+    for(var i=0;i<SAFE.length;i++){ if(p===SAFE[i]||p.indexOf(SAFE[i]+'/')===0) return true; }
+    try{ var u=State.currentUser; if(u && u.id!=null && p.indexOf('users/'+u.id)===0) return true; }catch(e){}
+    return false;
+  }
+  var lastToast=0;
+  function deny(){
+    if(Date.now()-lastUser<2000 && Date.now()-lastToast>2500){ lastToast=Date.now(); try{ UI.toast('👁 هذه الصفحة للعرض فقط — لا يمكن الإضافة أو التعديل أو الحذف','error'); }catch(e){} }
+    return Promise.reject(new Error('الصفحة للعرض فقط (صلاحية رؤية)'));
+  }
+  function blocked(ref,args,m){
+    if(!ViewOnly.active()) return false;
+    if(m==='push' && args.length===0) return false;           // just generating a key
+    var p=pathOf(ref);
+    if(p===''&&args[0]&&typeof args[0]==='object'){            // multi-path update from root
+      var ks=Object.keys(args[0]); if(ks.length&&ks.every(function(k){ return safePath(k.replace(/^\/+/,'')); })) return false;
+      return true;
+    }
+    return !safePath(p);
+  }
+  try{
+    var R=firebase.database.Reference.prototype;
+    ['set','update','remove','push','transaction'].forEach(function(m){
+      var o=R[m]; if(typeof o!=='function'||o.__vo) return;
+      var w=function(){ if(blocked(this,arguments,m)) return deny(); return o.apply(this,arguments); };
+      w.__vo=1; R[m]=w;
+    });
+  }catch(e){ console.warn('[view-only] guard not installed',e); }
+
+  /* ================= hide write buttons on view-only pages ================= */
+  var css=document.createElement('style');
+  css.textContent='.vo-banner{margin:0 0 12px;padding:9px 14px;border-radius:12px;background:rgba(37,99,235,.12);border:1px solid rgba(37,99,235,.35);color:#2563eb;font-weight:700;font-size:13px;text-align:center}'
+   +'body.vo-active .tab-content[style*="block"] .table-actions{display:none!important}';
+  document.head.appendChild(css);
+  var TEXT_RE=/(^|[\s+])(حفظ|اضافة|إضافة|اضف|أضف|تعديل|حذف|مسح|ازالة|إزالة|تسجيل|اعتماد|رفض|موافقة|ارسال|إرسال|رفع|استيراد|إنشاء|انشاء|تصدير|Excel|إكسل|اكسل|طباعة|اطبع|تفريغ|تصفير|بدء|صرف|خصم|مرتجع|قفل|بيع|إتمام|اتمام|استرجاع|جديد)/i;
+  var ON_RE=/(save|add|edit|delete|remove|create|submit|approve|reject|import|export|print|reset|clear|apply|upload|insert|restore)/i;
+  var ON_OK=/(filter|search|view|show|close|cancel)/i;
+  function isWriteBtn(el){
+    if(el.getAttribute('data-vo-keep')!==null) return false;
+    var on=el.getAttribute('onclick')||'';
+    if(on && ON_RE.test(on) && !ON_OK.test(on)) return true;
+    var tx=(el.textContent||el.value||'').replace(/\s+/g,' ').trim();
+    if(tx && tx.length<=40 && TEXT_RE.test(tx) && !/(سجل|عرض|بحث|فلتر|فلاتر)/.test(tx)) return true;
+    return false;
+  }
+  var SEL='button,input[type=button],input[type=submit],a[onclick],label[onclick],[role=button]';
+  function hideIn(root){
+    Array.prototype.forEach.call(root.querySelectorAll(SEL),function(el){
+      if(el.hasAttribute('data-vo-h')||el.closest('.tabs-wrapper')) return;
+      if(isWriteBtn(el)){ el.setAttribute('data-vo-d',el.style.display||''); el.setAttribute('data-vo-h','1'); el.style.display='none'; }
+    });
+  }
+  function reset(){
+    Array.prototype.forEach.call(document.querySelectorAll('[data-vo-h]'),function(e){ e.style.display=e.getAttribute('data-vo-d')||''; e.removeAttribute('data-vo-h'); e.removeAttribute('data-vo-d'); });
+    Array.prototype.forEach.call(document.querySelectorAll('.vo-banner'),function(e){ e.remove(); });
+    document.body.classList.remove('vo-active');
+  }
+  var obs=null, timer=null;
+  function refresh(){
+    reset(); if(obs){ obs.disconnect(); obs=null; }
+    var tab=ViewOnly.currentTab(); if(!tab||!ViewOnly.tabs()[tab]) return;
+    var root=document.getElementById('tab-'+tab); if(!root) return;
+    document.body.classList.add('vo-active');
+    var b=document.createElement('div'); b.className='vo-banner'; b.textContent='👁 وضع الرؤية — هذه الصفحة للعرض فقط (بدون إضافة أو تعديل أو حذف)'; root.insertBefore(b,root.firstChild);
+    hideIn(root);
+    try{ obs=new MutationObserver(function(){ clearTimeout(timer); timer=setTimeout(function(){ if(ViewOnly.active()) hideIn(root); },250); }); obs.observe(root,{childList:true,subtree:true}); }catch(e){}
+  }
+  document.addEventListener('click',function(e){ if(e.target.closest && e.target.closest('.tab-btn')) setTimeout(refresh,60); },true);
+  window.ViewOnlyRefresh=refresh;
+
+  /* ================= picker: «رؤية» -> pages ================= */
+  var VP = {
+    _ctx:null,_root:null,
+    _ids:function(ctx){ return ctx==='edit'?'viewSubPermsEdit':'viewSubPermsNew'; },
+    _ensure:function(ctx){
+      var root=document.getElementById(this._ids(ctx)); if(!root) return null;
+      if(!root.dataset.ready){ root.innerHTML=pagesFromDom().map(function(t){ return '<input type="checkbox" class="perm-checkbox view-subperm-checkbox" value="'+t.perm+'">'; }).join(''); root.dataset.ready='1'; }
+      return root;
+    },
+    _main:function(ctx){ return document.querySelector(ctx==='edit'?'#permModal input[value="view"]':'#permissionsGrid input[value="view"]'); },
+    _set:function(ctx,perms){
+      perms=A(perms); var root=this._ensure(ctx);
+      if(root) Array.prototype.forEach.call(root.querySelectorAll('.view-subperm-checkbox'),function(cb){ cb.checked=perms.indexOf(cb.value)>=0||perms.indexOf('all')>=0; });
+      var m=this._main(ctx); if(m){ m.checked=perms.indexOf('view')>=0||perms.indexOf('all')>=0; if(ctx==='new'&&m.closest('.permission-card')) m.closest('.permission-card').classList.toggle('active',m.checked); }
+    },
+    _modal:function(){
+      var m=document.getElementById('viewPermModal'); if(m) return m;
+      m=document.createElement('div'); m.id='viewPermModal'; m.className='fingerprint-perm-modal'; m.hidden=true;
+      m.innerHTML='<div class="fingerprint-perm-box" role="dialog" aria-modal="true"><div class="fingerprint-perm-head"><div><div class="fingerprint-perm-head-title">👁 صلاحية الرؤية</div><div class="fingerprint-perm-head-sub" id="viewPermUserLabel"></div></div><button class="fingerprint-perm-close" type="button" data-fp-close>✕</button></div><div class="fingerprint-perm-body"><div class="fingerprint-parent-toggle" style="cursor:default"><div><b>الصفحات المسموح للمستخدم برؤيتها فقط</b><span>يشوف الصفحة والبيانات من غير أي إضافة أو تعديل أو حذف. لو الصفحة ليها صلاحية كاملة للمستخدم تفضل كاملة.</span></div></div><div style="display:flex;gap:8px;margin:8px 0"><button type="button" class="fingerprint-perm-cancel" data-vo-all>تحديد الكل</button><button type="button" class="fingerprint-perm-cancel" data-vo-none>مسح الكل</button></div><div class="fingerprint-perm-grid" id="viewPermGrid"></div><div class="fingerprint-perm-actions"><button class="fingerprint-perm-save" type="button" data-fp-save>💾 حفظ الصفحات</button><button class="fingerprint-perm-cancel" type="button" data-fp-close>إلغاء</button></div></div></div>';
+      document.body.appendChild(m);
+      var self=this;
+      m.addEventListener('click',function(e){
+        if(e.target===m||e.target.closest('[data-fp-close]')) self.close();
+        else if(e.target.closest('[data-fp-save]')) self.save();
+        else if(e.target.closest('[data-vo-all]')||e.target.closest('[data-vo-none]')){ var on=!!e.target.closest('[data-vo-all]'); Array.prototype.forEach.call(m.querySelectorAll('#viewPermGrid input'),function(cb){ cb.checked=on; cb.dispatchEvent(new Event('change')); }); }
+      });
+      return m;
+    },
+    open:function(ctx,user){
+      this._ctx=ctx; this._root=this._ensure(ctx);
+      var perms=ctx==='edit'?A(user&&user.permissions):Array.prototype.map.call(document.querySelectorAll('#permissionsGrid .perm-checkbox:checked'),function(x){return x.value;});
+      this._set(ctx,perms);
+      var m=this._modal(), root=this._root, grid=m.querySelector('#viewPermGrid');
+      m.querySelector('#viewPermUserLabel').textContent=(ctx==='edit'?('المستخدم: '+((user&&user.username)||'-')+' • '):'المستخدم الجديد • ')+'اختر الصفحات (رؤية فقط)'+(perms.indexOf('all')>=0?' • ⚠ هذا المستخدم أدمن («الكل») فصلاحياته كاملة ولن تُحفظ التفاصيل إلا بعد إلغاء «الكل».':'');
+      grid.innerHTML=pagesFromDom().map(function(t){ return '<label class="fingerprint-perm-item"><input type="checkbox" value="'+t.perm+'"><span class="fp-icon">👁</span><span class="fp-label">'+t.label+'</span></label>'; }).join('');
+      Array.prototype.forEach.call(grid.querySelectorAll('input'),function(cb){
+        var hid=root&&root.querySelector('.view-subperm-checkbox[value="'+cb.value+'"]');
+        cb.checked=!!(hid&&hid.checked); cb.closest('.fingerprint-perm-item').classList.toggle('active',cb.checked);
+        cb.addEventListener('change',function(){ if(hid) hid.checked=cb.checked; cb.closest('.fingerprint-perm-item').classList.toggle('active',cb.checked); });
+      });
+      m.hidden=false;
+    },
+    save:function(){
+      var any=!!(this._root&&this._root.querySelector('.view-subperm-checkbox:checked')), main=this._main(this._ctx);
+      if(main){ main.checked=any; if(main.closest('.permission-card')) main.closest('.permission-card').classList.toggle('active',any); }
+      this.close(); try{ UI.toast(any?'✅ تم حفظ صفحات الرؤية':'ℹ️ لم تُختر أي صفحة للرؤية','success'); }catch(e){}
+    },
+    close:function(){ var m=document.getElementById('viewPermModal'); if(m) m.hidden=true; }
+  };
+  window.ViewPermissionPicker=VP;
+  document.addEventListener('click',function(e){
+    var c=e.target.closest&&e.target.closest('[data-view-picker]'); if(!c) return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    var ctx=c.getAttribute('data-view-picker'); if(ctx==='edit') VP.open('edit',(typeof UserService!=='undefined'&&UserService.editingUser)||{}); else VP.open('new',null);
+  },true);
+  VP._ensure('new'); VP._ensure('edit');
+})();
+</script>
+
+<script id="allosh-unlink-banner">
+(function(){
+  try{
+    if(window.TransferInventoryLink && TransferInventoryLink.enabled) return;
+    var css=document.createElement('style');
+    css.textContent='.tl-banner{margin:0 0 12px;padding:9px 14px;border-radius:12px;background:rgba(217,119,6,.13);border:1px solid rgba(217,119,6,.4);color:#d97706;font-weight:700;font-size:13px;text-align:center;line-height:1.7}';
+    document.head.appendChild(css);
+    function add(id,msg){ var r=document.getElementById(id); if(!r||r.querySelector('.tl-banner')) return; var b=document.createElement('div'); b.className='tl-banner'; b.textContent=msg; r.insertBefore(b,r.firstChild); }
+    add('tab-transfers','⚠ الترابط مع المخازن متوقف مؤقتاً — حفظ أو تعديل أو حذف التحويلات لا يغيّر أرصدة المخازن.');
+    add('tab-inventory','⚠ الترابط مع التحويلات متوقف مؤقتاً — التحويلات الجديدة والمعدلة والمحذوفة لا تظهر في الأرصدة هنا.');
+  }catch(e){}
 })();
 </script>
 </body>
