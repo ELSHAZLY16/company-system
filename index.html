@@ -22921,7 +22921,7 @@ const BazarHRSuite = {
       leaves:[['date','تاريخ الإجازة'],['name','الموظف'],['code','الكود'],['job','الوظيفة'],['type','نوع الإجازة'],['requestDate','تاريخ الطلب'],['requestedBy','مقدم الطلب'],['manager','المدير'],['status','الحالة'],['notes','الملاحظات']],
       permits:[['date','التاريخ'],['name','الموظف'],['code','الكود'],['type','النوع'],['breakTime','الخروج'],['returnTime','الرجوع'],['duration','المدة'],['status','الحالة'],['user','المستخدم'],['note','الملاحظة']],
       attendance:[['date','التاريخ'],['name','الموظف'],['code','الكود'],['job','الوظيفة'],['note','الملاحظات'],['checkIn','الحضور الفعلي'],['checkOut','الانصراف الفعلي'],['officialIn','الحضور الرسمي'],['officialOut','الانصراف الرسمي'],['officialHours','الساعات الرسمية'],['actual','الساعات الفعلية'],['late','التأخير'],['early','الخروج المبكر'],['overtime','الإضافي'],['status','الحالة'],['source','المصدر'],['events','عدد الحركات']],
-      payroll:[['serial','م'],['code','كود الموظف'],['name','اسم الموظف'],['nationalId','رقم البطاقة'],['salary','الراتب الأساسي'],['hourlyRate','أجر ساعة العمل'],['present','أيام العمل الفعلية'],['bonuses','المكافآت / بدل الإجازة'],['overtimeDays','الإضافي (الأيام)'],['overtimeDayPay','قيمة إضافي الأيام'],['overtimeHours','الإضافي (ساعات)'],['overtimePay','قيمة إضافي الساعات'],['absence','الغياب (الأيام)'],['absenceDeduction','قيمة الغياب'],['officialHours','إجمالي ساعات العمل الرسمي'],['actualHours','إجمالي ساعات العمل الفعلي'],['permitHours','الأذونات بالساعات'],['totalHours','إجمالي ساعات العمل'],['advances','السلف والمسحوبات'],['penalties','الجزاءات'],['net','صافي المرتب']]
+      payroll:[['serial','م'],['code','كود الموظف'],['name','اسم الموظف'],['nationalId','رقم البطاقة'],['salary','الراتب الأساسي'],['hourlyRate','أجر ساعة العمل'],['present','أيام العمل الفعلية'],['bonuses','المكافآت / بدل الإجازة'],['overtimeDays','الإضافي (الأيام)'],['overtimeDayPay','قيمة إضافي الأيام'],['overtimeHours','الإضافي (ساعات)'],['overtimePay','قيمة إضافي الساعات'],['absence','الغياب (الأيام)'],['absenceDeduction','قيمة الغياب'],['officialHours','إجمالي ساعات العمل الرسمي'],['actualHours','إجمالي ساعات العمل الفعلي'],['permitHours','الأذونات بالساعات'],['advances','السلف والمسحوبات'],['penalties','الجزاءات'],['net','صافي المرتب']]
     };const cols=c[key]||[];return key==='employees'&&!this._canViewSalary()?cols.filter(col=>col[0]!=='salary'):cols;
   },
   _widths(key,extra){const map={employees:[90,150,120,95,105,105,135,125,105,105,90,90],advances:[105,150,90,110,200,115],incentives:[105,150,90,105,110,90,200,125,115],penalties:[105,150,90,105,105,95,100,105,110,210,150,115],leaves:[110,150,90,120,110,110,120,125,110,220],permits:[105,150,90,100,100,100,100,100,115,200],attendance:[105,150,90,120,220,105,105,105,105,110,110,95,105,95,120,120,90],payroll:[58,105,190,145,125,115,110,150,105,135,125,145,105,135,155,155,130,150,145,135,145]};const widths=(map[key]||[]).slice();if(key==='employees'&&!this._canViewSalary())widths.splice(4,1);return [...widths,...Array(extra*90).fill(90).slice(0,extra*90)];},
@@ -23325,7 +23325,6 @@ const BazarHRSuite = {
       <td>${duration(r.officialHours)}</td>
       <td>${duration(r.actualHours)}</td>
       <td>${duration(r.permitHours)}</td>
-      <td>${duration(r.totalHours)}</td>
       <td class="bhr-money">${money(r.advances)}</td>
       <td class="bhr-money">${money(r.penalties)}</td>
       <td class="bhr-money">${money(r.net)}</td>
@@ -36506,7 +36505,7 @@ const SabahHRSuite = {
       leaves:[['date','تاريخ الإجازة'],['name','الموظف'],['code','الكود'],['job','الوظيفة'],['type','نوع الإجازة'],['requestDate','تاريخ الطلب'],['requestedBy','مقدم الطلب'],['manager','المدير'],['status','الحالة'],['notes','الملاحظات']],
       permits:[['date','التاريخ'],['name','الموظف'],['code','الكود'],['type','النوع'],['breakTime','الخروج'],['returnTime','الرجوع'],['duration','المدة'],['status','الحالة'],['user','المستخدم'],['note','الملاحظة']],
       attendance:[['date','التاريخ'],['name','الموظف'],['code','الكود'],['job','الوظيفة'],['note','الملاحظات'],['checkIn','الحضور الفعلي'],['checkOut','الانصراف الفعلي'],['officialIn','الحضور الرسمي'],['officialOut','الانصراف الرسمي'],['officialHours','الساعات الرسمية'],['actual','الساعات الفعلية'],['late','التأخير'],['early','الخروج المبكر'],['overtime','الإضافي'],['status','الحالة'],['source','المصدر'],['events','عدد الحركات']],
-      payroll:[['serial','م'],['code','كود الموظف'],['name','اسم الموظف'],['nationalId','رقم البطاقة'],['salary','الراتب الأساسي'],['hourlyRate','أجر ساعة العمل'],['present','أيام العمل الفعلية'],['bonuses','المكافآت / بدل الإجازة'],['overtimeDays','الإضافي (الأيام)'],['overtimeDayPay','قيمة إضافي الأيام'],['overtimeHours','الإضافي (ساعات)'],['overtimePay','قيمة إضافي الساعات'],['absence','الغياب (الأيام)'],['absenceDeduction','قيمة الغياب'],['officialHours','إجمالي ساعات العمل الرسمي'],['actualHours','إجمالي ساعات العمل الفعلي'],['permitHours','الأذونات بالساعات'],['totalHours','إجمالي ساعات العمل'],['advances','السلف والمسحوبات'],['penalties','الجزاءات'],['net','صافي المرتب']]
+      payroll:[['serial','م'],['code','كود الموظف'],['name','اسم الموظف'],['nationalId','رقم البطاقة'],['salary','الراتب الأساسي'],['hourlyRate','أجر ساعة العمل'],['present','أيام العمل الفعلية'],['bonuses','المكافآت / بدل الإجازة'],['overtimeDays','الإضافي (الأيام)'],['overtimeDayPay','قيمة إضافي الأيام'],['overtimeHours','الإضافي (ساعات)'],['overtimePay','قيمة إضافي الساعات'],['absence','الغياب (الأيام)'],['absenceDeduction','قيمة الغياب'],['officialHours','إجمالي ساعات العمل الرسمي'],['actualHours','إجمالي ساعات العمل الفعلي'],['permitHours','الأذونات بالساعات'],['advances','السلف والمسحوبات'],['penalties','الجزاءات'],['net','صافي المرتب']]
     };const cols=c[key]||[];return key==='employees'&&!this._canViewSalary()?cols.filter(col=>col[0]!=='salary'):cols;
   },
   _widths(key,extra){const map={employees:[90,150,120,95,105,105,135,125,105,105,90,90],advances:[105,150,90,110,200,115],incentives:[105,150,90,105,110,90,200,125,115],penalties:[105,150,90,105,105,95,100,105,110,210,150,115],leaves:[110,150,90,120,110,110,120,125,110,220],permits:[105,150,90,100,100,100,100,100,115,200],attendance:[105,150,90,120,220,105,105,105,105,110,110,95,105,95,120,120,90],payroll:[58,105,190,145,125,115,110,150,105,135,125,145,105,135,155,155,130,150,145,135,145]};const widths=(map[key]||[]).slice();if(key==='employees'&&!this._canViewSalary())widths.splice(4,1);return [...widths,...Array(extra*90).fill(90).slice(0,extra*90)];},
@@ -36912,7 +36911,6 @@ const SabahHRSuite = {
       <td>${duration(r.officialHours)}</td>
       <td>${duration(r.actualHours)}</td>
       <td>${duration(r.permitHours)}</td>
-      <td>${duration(r.totalHours)}</td>
       <td class="bhr-money">${money(r.advances)}</td>
       <td class="bhr-money">${money(r.penalties)}</td>
       <td class="bhr-money">${money(r.net)}</td>
@@ -38638,12 +38636,15 @@ body:not(.light-mode) #ppBrModal .brm-box{ background:#1c1c1e; color:#f5f5f7; }
   function fitPreviews(){ qa('.pp-prev',root).forEach(function(b){ var z=SIZES[b.dataset.size]||SIZES.large, inner=q('.pp-prev-in',b), w=b.clientWidth; if(!inner||!w) return; var px=z.w*96/25.4; inner.style.transform='scale('+(w/px)+')'; b.style.height=(z.h*96/25.4*(w/px))+'px'; }); }
 
   /* ---------------- live price sync with Dynamics AX (البازار / aps) ---------------- */
-  var syncOn=false, syncBusy=false, liveMeta=null, agentsRaw={}, lastLiveAt=null;
+  var syncOn=false, syncBusy=false, liveMeta=null, agentsRaw={}, controlRaw={}, lastLiveAt=null;
   function agentsAlive(){ var now=Date.now(); return Object.keys(agentsRaw||{}).filter(function(k){ var a=agentsRaw[k]; return a&&now-(a.at||0)<120000; }).length; }
+  function isPaused(k){ var c=controlRaw&&controlRaw[k]; return !!(c&&c.paused); }
+  function agentsActive(){ var now=Date.now(); return Object.keys(agentsRaw||{}).filter(function(k){ var a=agentsRaw[k]; return a&&now-(a.at||0)<120000&&!isPaused(k); }).length; }
+  function verNum(v){ var m=String(v||'').match(/(\d+)\.(\d+)/); return m?Number(m[1])+Number(m[2])/100:0; }
   function paintSync(){
     var el=q('#ppSyncInfo',root); if(!el) return; var n=agentsAlive();
     var tot=Object.keys(agentsRaw||{}).length;
-    el.textContent=(liveMeta&&liveMeta.syncedAt?'آخر مزامنة من النظام: '+fmtTs(liveMeta.syncedAt)+(liveMeta.count?' • '+liveMeta.count+' صنف':''):'لسه ما اتعملتش مزامنة من النظام')+' • '+(n?'🟢 الأجهزة المتصلة '+n+' من '+tot:'🔴 مفيش جهاز شغّال');
+    el.textContent=(liveMeta&&liveMeta.syncedAt?'آخر مزامنة من النظام: '+fmtTs(liveMeta.syncedAt)+(liveMeta.count?' • '+liveMeta.count+' صنف':''):'لسه ما اتعملتش مزامنة من النظام')+' • '+(n?'🟢 الأجهزة المتصلة '+n+' من '+tot+(n-agentsActive()>0?' • ⏸ موقوف '+(n-agentsActive()):''):'🔴 مفيش جهاز شغّال');
     watchOffline(); var ab=q('[data-act="agents"]',root); if(ab) ab.textContent='🖥 الأجهزة'+(tot?' ('+n+'/'+tot+')':'');
     if(agentsModal) paintAgents();
   }
@@ -38660,25 +38661,41 @@ body:not(.light-mode) #ppBrModal .brm-box{ background:#1c1c1e; color:#f5f5f7; }
     if(!agentsModal) return; var box=q('.pp-agents-list',agentsModal); if(!box) return; var ks=Object.keys(agentsRaw||{}), now=Date.now();
     ks.sort(function(a,b){ return ((agentsRaw[b]||{}).at||0)-((agentsRaw[a]||{}).at||0); });
     box.innerHTML=ks.length?ks.map(function(k){ var a=agentsRaw[k]||{}, on=now-(a.at||0)<120000;
-      return '<div class="pp-ag '+(on?'on':'off')+'"><div><b>'+(on?'🟢 ':'🔴 ')+esc(k)+'</b>'+(a.host&&a.host!==k?' <small>('+esc(a.host)+')</small>':'')+'<br><small>'+(on?'متصل — آخر نبضة '+ago(a.at):'فاصل — آخر ظهور '+(a.at?ago(a.at):'—'))+(a.user?' • مستخدم: '+esc(a.user):'')+(a.version?' • نسخة '+esc(a.version):'')+'</small>'+(a.lastSyncAt?'<br><small>آخر مزامنة بالجهاز: '+fmtTs(a.lastSyncAt)+' ('+(a.lastSyncCount||0)+' صنف)</small>':'')+(a.lastError?'<br><small class="pp-warn">آخر خطأ: '+esc(a.lastError)+'</small>':'')+'</div>'+(isAll()&&!on?'<button type="button" class="pp-btn ghost danger sm" data-agdel="'+esc(k)+'">حذف</button>':'')+'</div>'; }).join(''):'<p>مفيش أجهزة سجّلت نفسها لسه. شغّل البرنامج على جهاز وهيظهر هنا خلال نص دقيقة.</p>';
+      var paused=isPaused(k), c=controlRaw[k]||{}, applied=!!a.paused, old=verNum(a.version)<1.8;
+      var stateLine='';
+      if(paused){ stateLine='<br><small class="pp-warn">⏸ موقوف من الموقع'+(c.by?' بواسطة '+esc(c.by):'')+(c.at?' • '+ago(c.at):'')+(on?(applied?' • الجهاز أكّد الإيقاف':' • في انتظار الجهاز...'):'')+(old?' • ⚠ نسخة الأداة على الجهاز قديمة وما بتنفذش الأمر لحد ما تتحدث لـ 1.8':'')+'</small>'; }
+      var btns='';
+      if(isAll()){
+        if(paused) btns+='<button type="button" class="pp-btn sm" data-agresume="'+esc(k)+'">▶ تشغيل</button>';
+        else if(on) btns+='<button type="button" class="pp-btn ghost sm" data-agpause="'+esc(k)+'">⏸ إيقاف</button>';
+        if(!on) btns+='<button type="button" class="pp-btn ghost danger sm" data-agdel="'+esc(k)+'">حذف</button>';
+      }
+      return '<div class="pp-ag '+(on?'on':'off')+'"'+(paused?' style="border-color:#d97706"':'')+'><div><b>'+(on?(paused?'⏸ ':'🟢 '):'🔴 ')+esc(k)+'</b>'+(a.host&&a.host!==k?' <small>('+esc(a.host)+')</small>':'')+'<br><small>'+(on?'متصل — آخر نبضة '+ago(a.at):'فاصل — آخر ظهور '+(a.at?ago(a.at):'—'))+(a.user?' • مستخدم: '+esc(a.user):'')+(a.version?' • نسخة '+esc(a.version):'')+'</small>'+stateLine+(a.lastSyncAt?'<br><small>آخر مزامنة بالجهاز: '+fmtTs(a.lastSyncAt)+' ('+(a.lastSyncCount||0)+' صنف)</small>':'')+(a.lastError?'<br><small class="pp-warn">آخر خطأ: '+esc(a.lastError)+'</small>':'')+'</div>'+(btns?'<div style="display:flex;flex-direction:column;gap:6px">'+btns+'</div>':'')+'</div>'; }).join(''):'<p>مفيش أجهزة سجّلت نفسها لسه. شغّل البرنامج على جهاز وهيظهر هنا خلال نص دقيقة.</p>';
   }
   function openAgents(){
     if(agentsModal) return; var m=document.createElement('div'); m.className='pp-sendm';
     m.innerHTML='<div class="pp-sendbox"><h3>🖥 الأجهزة اللي شغّالة عليها المزامنة</h3><p>كل جهاز بيبعت نبضة كل 30 ثانية. لو جهاز بقاله أكتر من دقيقتين ساكت يبقى فاصل.</p><div class="pp-sendlist pp-agents-list"></div><div class="pp-actions"><button type="button" class="pp-btn ghost" data-agclose="1">إغلاق</button></div></div>';
     m.addEventListener('click',function(e){ var t=e.target;
       if(t===m||(t.getAttribute&&t.getAttribute('data-agclose'))){ m.remove(); agentsModal=null; return; }
-      var dk=t.getAttribute&&t.getAttribute('data-agdel'); if(dk&&confirm('حذف «'+dk+'» من القايمة؟ (هيرجع يظهر لوحده لو اشتغل تاني)')){ var d=DB(); if(d) d.ref('priceSync/agents/'+dk).remove(); } });
+      var b=t.closest?t.closest('[data-agdel],[data-agpause],[data-agresume]'):null; if(!b) return; t=b;
+      var dk=t.getAttribute('data-agdel'); if(dk&&confirm('حذف «'+dk+'» من القايمة؟ (هيرجع يظهر لوحده لو اشتغل تاني)')){ var d=DB(); if(d){ d.ref('priceSync/agents/'+dk).remove(); d.ref('priceSync/control/'+dk).remove(); } return; }
+      var pk=t.getAttribute('data-agpause');
+      if(pk&&isAll()){ if(!confirm('إيقاف المزامنة من الجهاز «'+pk+'»؟\nالجهاز هيفضل ظاهر ومتصل لكن مش هيعمل مزامنة أسعار ولا تحويلات ولا ياخد طلبات من الموقع لحد ما تدوس «تشغيل».')) return; var d2=DB(); if(d2) d2.ref('priceSync/control/'+pk).set({paused:true,by:(State&&State.currentUser&&State.currentUser.username)||'-',at:Date.now()}).then(function(){ toast('⏸ تم إرسال أمر الإيقاف للجهاز «'+pk+'»','success'); }).catch(function(er){ toast('تعذر الإيقاف: '+(er&&er.message||er),'error'); }); return; }
+      var rk=t.getAttribute('data-agresume');
+      if(rk&&isAll()){ var d3=DB(); if(d3) d3.ref('priceSync/control/'+rk).remove().then(function(){ toast('▶ تم إرسال أمر التشغيل للجهاز «'+rk+'»','success'); }).catch(function(er){ toast('تعذر التشغيل: '+(er&&er.message||er),'error'); }); } });
     document.body.appendChild(m); agentsModal=m; paintAgents();
   }
   function watchSync(){ var d=DB(); if(!d||syncOn) return; syncOn=true;
     try{
       d.ref('priceLive/meta').on('value', function(s){ liveMeta=s.val()||null; var at=liveMeta&&liveMeta.syncedAt||null; if(lastLiveAt!==null && at!==lastLiveAt){ sheet=null; loadSheet(true).then(function(){ if(root&&!root.hidden){ refreshPreview(); updateCount(); if(tab==='stale') renderStale(); } }); } lastLiveAt=at; paintSync(); });
       d.ref('priceSync/agents').on('value', function(s){ agentsRaw=s.val()||{}; paintSync(); });
+      d.ref('priceSync/control').on('value', function(s){ controlRaw=s.val()||{}; paintSync(); });
       setInterval(paintSync, 30000);
     }catch(e){ syncOn=false; }
   }
   function requestSync(mode){
     var d=DB(); if(!d){ toast('مفيش اتصال بقاعدة البيانات','error'); return; } if(syncBusy){ toast('في مزامنة شغالة دلوقتي','info'); return; }
+    if(agentsAlive() && !agentsActive()) toast('⏸ كل الأجهزة المتصلة موقوفة من الموقع — الطلب اتسجّل وهيتنفذ لما تشغّل جهاز من «الأجهزة».','info',9000);
     if(!agentsAlive()) toast('مفيش وكيل شغال دلوقتي — لازم جهاز واحد على الأقل من أجهزة الداتا انتري يكون شغّال عليه برنامج المزامنة. الطلب اتسجّل وهيتنفذ أول ما يشتغل.','error',9000);
     syncBusy=true; var key=d.ref('priceSyncRequests').push().key, ref=d.ref('priceSyncRequests/'+key), info=q('#ppSyncInfo',root);
     var ts=(typeof firebase!=='undefined'&&firebase.database&&firebase.database.ServerValue)?firebase.database.ServerValue.TIMESTAMP:Date.now();
