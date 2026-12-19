@@ -4928,7 +4928,7 @@ body.dates-print-only #tab-products .dates-view-toolbar{display:none!important;}
         <div class="dates-field"><label for="productQuantity">الكمية</label><input id="productQuantity" type="number" min="0" step="any" placeholder="الكمية" inputmode="decimal"></div>
         <div class="dates-field price-col"><label for="productCost">سعر التكلفة</label><input type="text" inputmode="decimal" id="productCost" placeholder="0.00" oninput="this.value=this.value.replace(/[^0-9.]/g,'').replace(/(\..*)\./g,'$1')"></div>
         <div class="dates-field price-col"><label for="productPrice">سعر البيع</label><input type="text" inputmode="decimal" id="productPrice" placeholder="0.00" oninput="this.value=this.value.replace(/[^0-9.]/g,'').replace(/(\..*)\./g,'$1')"></div>
-        <div class="dates-field"><label for="productExpire">تاريخ الانتهاء</label><input id="productExpire" type="date"></div>
+        <div class="dates-field"><label for="productExpire">تاريخ الانتهاء</label><input id="productExpire" type="date" title="لا يمكن اختيار تاريخ سابق لليوم"></div>
       </div>
       <div class="dates-add-footer dates-no-print"><button class="dates-btn green" type="button" onclick="ProductService.add()"><span class="ui-icon-slot" data-icon="plus" aria-hidden="true"></span> تسجيل الدفعة</button></div>
     </section>
@@ -6203,6 +6203,7 @@ function bindPricesEvents() {
 <th>التاريخ</th>
 <th>الدخول</th>
 <th>الخروج</th>
+<th>الرسمي</th>
 <th>ساعات العمل</th>
 <th>طريقة التسجيل</th>
 <th>المستخدم</th>
@@ -6224,7 +6225,7 @@ function bindPricesEvents() {
                 <div class="table-container">
                     <table><thead><tr>
                       <th>الموظف</th><th>الكود</th><th>الوظيفة</th>
-                      <th>وقت الدخول</th><th>طريقة التسجيل</th><th>التأخير</th><th>مدة العمل</th><th>خروج سريع</th>
+                      <th>وقت الدخول</th><th>طريقة التسجيل</th><th>التأخير</th><th>الرسمي</th><th>مدة العمل</th><th>خروج سريع</th>
                     </tr></thead><tbody id="insideEmployeesBody"></tbody></table>
                 </div>
             </div>
@@ -13909,6 +13910,7 @@ function attUpdateEmpPreview(code) {
 <td style="font-size:12px">${r.date}</td>
 <td style="color:#15803d;font-weight:700">${r.checkIn?.timeDisplay||"-"}${isLate?` <span style="color:#ea580c;font-size:11px"><span class="ui-icon-slot" data-icon="warning" aria-hidden="true"></span>متأخر</span>`:''}</td>
 <td style="color:#dc2626">${r.checkOut?.timeDisplay||"-"}</td>
+<td style="font-size:12px;color:#52525b;white-space:nowrap">${getEmpOfficialHoursText(r.code, r.name)}</td>
 <td style="color:${workMs>0?'#c8162a':'#71717a'};font-weight:700">${work}</td>
 <td style="font-size:11px;color:#71717a">${methodCell}</td>
 <td style="font-size:12px;color:#71717a">${r.checkIn?.user||r.checkOut?.user||"-"}</td>
@@ -15173,6 +15175,7 @@ function getBatchSourceInfo(product, sourceMap) {
         const cost=costRaw===''?0:Number(costRaw);
         const price=priceRaw===''?0:Number(priceRaw);
         if(!barcode){ UI.toast('اكتب باركود الصنف أو امسحه', 'error'); barcodeInput.focus(); return; }
+        if(datesExpiryIsPast(expire)){ UI.toast('لا يمكن إضافة تاريخ منتهي. اختر تاريخ اليوم أو تاريخًا مستقبليًا.', 'error', 8000); expireInput.value=''; expireInput.focus(); return; }
         if(!branch){ UI.toast('اختر الفرع أولًا', 'error'); branchInput.focus(); return; }
         if(!Number.isFinite(qty)||qty<=0){ UI.toast('أدخل كمية أكبر من صفر', 'error'); qtyInput.focus(); return; }
         if(!Number.isFinite(cost)||cost<0||!Number.isFinite(price)||price<0){ UI.toast('راجع سعر التكلفة وسعر البيع', 'error'); return; }
@@ -16159,9 +16162,23 @@ function editProduct(id) {
   document.getElementById("editProductPrice").value = product.price || 0;
   document.getElementById("editProductBranch").value = product.branch || "";
   document.getElementById("editProductExpire").value = product.expire || "";
+  document.getElementById("editProductExpire").dataset.orig = product.expire || "";
+  datesApplyExpiryMin();
   
   document.getElementById("editProductModal").style.display = "flex";
 }
+
+// صفحة التواريخ: يمنع تاريخ انتهاء سابق لليوم (توقيت مصر) — تاريخ اليوم نفسه مسموح.
+function datesExpiryIsPast(value){
+  const v=String(value||'').trim();
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(v)) return false;
+  return v < EgyptClock.dateKey(TimeUtils.now());
+}
+function datesApplyExpiryMin(){
+  const t=EgyptClock.dateKey(TimeUtils.now());
+  ['productExpire','editProductExpire'].forEach(id=>{const el=document.getElementById(id);if(el){el.min=t;el.setAttribute('min',t);}});
+}
+document.addEventListener('focusin',e=>{if(e.target&&(e.target.id==='productExpire'||e.target.id==='editProductExpire'))datesApplyExpiryMin();});
 
 function closeProductEdit() {
   document.getElementById("editProductModal").style.display = "none";
@@ -16183,6 +16200,11 @@ function saveProductEdit() {
   }
   if (isNaN(quantity) || quantity < 0) {
     UI.toast("الكمية يجب أن تكون رقماً غير سالب", "error");
+    return;
+  }
+  const origExpire = document.getElementById("editProductExpire").dataset.orig || "";
+  if (expire !== origExpire && datesExpiryIsPast(expire)) {
+    UI.toast("لا يمكن اختيار تاريخ منتهي. اختر تاريخ اليوم أو تاريخًا مستقبليًا.", "error", 8000);
     return;
   }
 
@@ -19865,6 +19887,19 @@ function findCanonicalEmployee(code, name) {
 
 function getEmpData(code, name) {
   return findCanonicalEmployee(code, name);
+}
+
+// عدد ساعات الدوام الرسمي من ميعاد الحضور والانصراف المسجلين للموظف — بدون أي قيمة افتراضية
+function getEmpOfficialHoursText(code, name) {
+  const d = findCanonicalEmployee(code, name);
+  if (!d || !d.checkIn || !d.checkOut) return '-';
+  const p = t => { const m = String(t).match(/^(\d{1,2}):(\d{2})/); return m ? (+m[1]) * 60 + (+m[2]) : null; };
+  const a = p(d.checkIn), b = p(d.checkOut);
+  if (a === null || b === null) return '-';
+  let diff = b - a; if (diff <= 0) diff += 1440;
+  if (diff <= 0) return '-';
+  const h = Math.floor(diff / 60), m = diff % 60;
+  return h + (m ? ':' + String(m).padStart(2, '0') : '') + ' س';
 }
 
 function getEmpJob(code, name) {
@@ -25952,6 +25987,7 @@ renderTransfers(){
 <td style="color:#15803d">${a.timestamp?EgyptClock.formatTime(a.timestamp):a.timeDisplay}</td>
 <td style="font-size:11px;color:#71717a">${methodLabel}</td>
 <td>${lateStr}</td>
+<td style="font-size:12px;color:#52525b;white-space:nowrap">${getEmpOfficialHoursText(a.code, a.name)}</td>
 <td style="color:${durColor};font-weight:700">${TimeUtils.format(duration)}</td>
 <td>${canCheckout?`<button onclick="attQuickCheckout('${a.code}','${a.name}')"
   style="background:rgba(239,68,68,0.2);border:1px solid rgba(239,68,68,0.3);color:#dc2626;border-radius:6px;padding:5px 10px;cursor:pointer;font-family:inherit;font-size:12px">
@@ -25960,7 +25996,7 @@ renderTransfers(){
 </td>
 </tr>`;
             });
-            body.innerHTML = html || '<tr><td colspan="8" style="text-align:center;padding:20px;color:#71717a">لا يوجد موظفون داخل العمل</td></tr>';
+            body.innerHTML = html || '<tr><td colspan="9" style="text-align:center;padding:20px;color:#71717a">لا يوجد موظفون داخل العمل</td></tr>';
         },
         renderSystemLogs() {
             const body = document.getElementById("systemLogsBody");
