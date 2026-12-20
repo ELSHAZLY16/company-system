@@ -23582,6 +23582,8 @@ const BazarHRSuite = {
           return this._toast(leave?'هذا اليوم إجازة معتمدة وليس به بصمات للحذف. راجع تبويب الإجازات.':'لم يتم العثور على بصمات محفوظة لهذا الموظف في هذا اليوم','warning');
         }
         const updates={};ids.forEach(id=>{updates[`fingerprintBazar/${id}`]=null;});
+        // علامة حذف يدوي: برنامج مزامنة البصمة ما يرجّعش بصمات اليوم ده من الجهاز
+        updates[`fingerprintBazarSuppressed/${String(code).replace(/[.#$\[\]\/]/g,'_')}_${date}`]={code:String(code),workDate:date,action:'*',at:Date.now(),by:State.currentUser?.username||'-'};
         await db.ref().update(updates);
         const after=await db.ref('fingerprintBazar').once('value');
         this._setData('attendance',this._extractArray(after,'attendance'));
@@ -23704,6 +23706,7 @@ const BazarHRSuite = {
       }
     }else if(outRemoved&&originalOut?.id){
       updates[`fingerprintBazar/${originalOut.id}`]=null;
+      updates[`fingerprintBazarSuppressed/${String(code).replace(/[.#$\[\]\/]/g,'_')}_${date}_CheckOut`]={code:String(code),workDate:date,action:'CheckOut',at:Date.now(),by:State.currentUser?.username||'-'};
       removedRawEvents++;
     }
 
@@ -29354,7 +29357,7 @@ window.requestBazarFingerprintSync = async function(options={}){
     const healthResponse=await timedFetch('http://127.0.0.1:8768/api/health',{method:'GET'},1800);
     if(!healthResponse.ok)throw new Error('جسر V8 المحلي غير جاهز');
     const health=await healthResponse.json();
-    if(health?.version!==8||health?.syncStartDate!=='2026-10-01')throw new Error('إصدار الجسر المحلي غير مطابق للمزامنة من 1 أكتوبر');
+    if(!(Number(health?.version)>=8))throw new Error('إصدار الجسر المحلي قديم');
     const response=await timedFetch('http://127.0.0.1:8768/api/sync',{
       method:'POST',headers:{'Content-Type':'application/json'},
       body:JSON.stringify({requestedBy,device:'fingerprintBazar',origin:location.origin})
