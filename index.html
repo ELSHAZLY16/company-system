@@ -22530,8 +22530,12 @@ const BazarHRSuite = {
       if(isDeviceRow(normalized)&&Number.isFinite(ts)&&ts>0){
         const inactiveStatus=this._status(emp.employmentStatus||emp.status);
         if(inactiveStatus==='مستقيل'&&dayKey(ts)>this._employmentStatusEffectiveDate(emp))continue;
-        normalized.workDate=shiftWorkDate(normalized,emp,ts)||dayKey(ts);
-        deviceRows.push({row:normalized,emp,ts,code:canonicalCode,workDate:normalized.workDate});
+        if(normalized.pairing==='sessions-v1'&&/^\d{4}-\d{2}-\d{2}$/.test(String(normalized.workDate||''))&&['CheckIn','CheckOut'].includes(String(normalized.action||''))){
+          // برنامج المزامنة الجديد قسّم البصمات لورديات وحدد اليوم والحضور/الانصراف: نثق فيه ولا نعيد التقسيم.
+        }else{
+          normalized.workDate=shiftWorkDate(normalized,emp,ts)||dayKey(ts);
+          deviceRows.push({row:normalized,emp,ts,code:canonicalCode,workDate:normalized.workDate});
+        }
       }
       accepted.push(normalized);
     }
@@ -23047,7 +23051,7 @@ const BazarHRSuite = {
           const nextKey=EgyptClock.addDays(dk,1);
           const nextSchedule=this._schedule(emp,nextKey);
           const winEnd=nextSchedule ? nextSchedule.inTs-bufferMs : schedule.inTs+86400000-bufferMs;
-          candidates=all.filter(a=>a.timestamp>=winStart&&a.timestamp<winEnd).sort((a,b)=>a.timestamp-b.timestamp);
+          candidates=all.filter(a=>this._trustedWd(a)?this._normDate(a.workDate)===dk:(a.timestamp>=winStart&&a.timestamp<winEnd)).sort((a,b)=>a.timestamp-b.timestamp);
           if(!candidates.length&&!approvedLeave)return;
           // Pair the first and last distinct punches for the scheduled shift.
           // Important midnight-shift case: if the only punch is at/near the official
@@ -23058,8 +23062,8 @@ const BazarHRSuite = {
             const only=candidates[0];
             const startDistance=Math.abs(only.timestamp-schedule.inTs);
             const endDistance=Math.abs(only.timestamp-schedule.outTs);
-            const isLikelyCheckout=endDistance<startDistance ||
-              (endDistance===startDistance && String(only.action||'')==='CheckOut');
+            const isLikelyCheckout=this._trustedWd(only)?String(only.action||'')==='CheckOut':(endDistance<startDistance ||
+              (endDistance===startDistance && String(only.action||'')==='CheckOut'));
             if(isLikelyCheckout)cout=only; else cin=only;
           }else if(candidates.length>1){
             cin=candidates[0]||null;
@@ -23551,6 +23555,10 @@ const BazarHRSuite = {
   },
   openPermitForm(id=''){if(!this._canEdit())return this._toast('⛔ لا توجد صلاحية','error');const old=this._data.permits.find(r=>String(r.id)===String(id))||{};this._openModal(id?'تعديل إذن':'إضافة إذن',`<form id="bhr-form"><div class="bhr-grid"><label class="bhr-field"><span>الموظف</span><select class="bhr-input" id="bhr-emp" required>${this._employeeOptions(old.code)}</select></label><label class="bhr-field"><span>النوع</span><input class="bhr-input" id="bhr-type" value="${this._esc(old.type||'شخصي')}"></label><label class="bhr-field"><span>التاريخ</span><input class="bhr-input" id="bhr-date" type="date" required value="${this._esc(old.date||old.dateKey||this._today())}"></label><label class="bhr-field"><span>وقت الخروج</span><input class="bhr-input" id="bhr-out" type="time" value="${this._esc(old.breakTime||'')}"></label><label class="bhr-field"><span>وقت الرجوع</span><input class="bhr-input" id="bhr-back" type="time" value="${this._esc(old.returnTime||'')}"></label><label class="bhr-field" style="grid-column:1/-1"><span>ملاحظة</span><input class="bhr-input" id="bhr-note" value="${this._esc(old.note||'')}"></label></div><div class="bhr-modal-actions"><button class="bhr-btn bhr-primary" type="submit">💾 حفظ</button></div></form>`);this._attachForm('bhr-form',()=>this._savePermit(id));},
   async _savePermit(id){const code=document.getElementById('bhr-emp')?.value,emp=this._employee(code),date=this._normDate(document.getElementById('bhr-date')?.value||this._today()),out=document.getElementById('bhr-out')?.value||'',back=document.getElementById('bhr-back')?.value||'';if(!emp||!out)return this._toast('اختر الموظف ووقت الخروج','error');const outTs=EgyptClock.localToTimestamp(date,out);let backTs=back?EgyptClock.localToTimestamp(date,back):0;if(!Number.isFinite(outTs))return this._toast('وقت الخروج غير صالح وفق توقيت مصر','error');if(back&&(!Number.isFinite(backTs)||backTs<=outTs))backTs=EgyptClock.localToTimestamp(EgyptClock.addDays(date,1),back);if(back&&!Number.isFinite(backTs))return this._toast('وقت الرجوع غير صالح وفق توقيت مصر','error');const durationMs=backTs?Math.max(0,backTs-outTs):0;const rec={code:emp.code,name:emp.name,type:String(document.getElementById('bhr-type')?.value||'شخصي'),date,dateKey:date,breakTime:out,breakTimestamp:outTs,returnTime:back,returnTimestamp:backTs,durationMs,status:backTs?'closed':'open',user:State.currentUser?.username||'-',note:String(document.getElementById('bhr-note')?.value||''),updatedAt:Date.now()};try{const ref=id?db.ref('bazarBreaks/'+id):db.ref('bazarBreaks').push();if(id)await ref.update(rec);else await ref.set(rec);if(backTs||id)await this._recalcPrayerPermitPenalty({...rec,id:ref.key});await this._auditBazar(id?'BazarPermitEdit':'BazarPermitAdd',emp.code,`${id?'تعديل إذن':'إضافة إذن'} — ${emp.name}`,{entityType:'إذن',entityId:id||ref.key,recordDate:date,permitType:rec.type,breakTime:out,returnTime:back,durationMs,status:rec.status});this.closeModal();this._toast('✅ تم حفظ الإذن','success');}catch(e){this._toast('❌ '+e.message,'error');}},
+  _trustedWd(a){
+    // سجل يحمل يوم وردية محدد من برنامج المزامنة الجديد أو من تعديل يدوي: ينسب لليوم ده مباشرة.
+    return /^\d{4}-\d{2}-\d{2}$/.test(String(a?.workDate||''))&&(a?.pairing==='sessions-v1'||a?.source==='manual'||a?.manualEdited===true);
+  },
   _attendanceRawEventsForShift(code,date,sourceRows){
     const wantedCode=String(code??'').trim(),day=this._normDate(date);
     if(!wantedCode||!/^\d{4}-\d{2}-\d{2}$/.test(day))return [];
@@ -23561,7 +23569,7 @@ const BazarHRSuite = {
       const bufferMs=3*60*60*1000,nextSchedule=this._schedule(emp,EgyptClock.addDays(day,1));
       const winStart=schedule.inTs-bufferMs;
       const winEnd=nextSchedule?nextSchedule.inTs-bufferMs:schedule.inTs+86400000-bufferMs;
-      return all.filter(a=>a.timestamp>=winStart&&a.timestamp<winEnd).sort((a,b)=>a.timestamp-b.timestamp);
+      return all.filter(a=>this._trustedWd(a)?this._normDate(a.workDate)===day:(a.timestamp>=winStart&&a.timestamp<winEnd)).sort((a,b)=>a.timestamp-b.timestamp);
     }
     return all.filter(a=>this._normDate(a.workDate||a.dateISO||a.date||this._dayKey(a.timestamp))===day).sort((a,b)=>a.timestamp-b.timestamp);
   },
@@ -36118,8 +36126,12 @@ const SabahHRSuite = {
       if(isDeviceRow(normalized)&&Number.isFinite(ts)&&ts>0){
         const inactiveStatus=this._status(emp.employmentStatus||emp.status);
         if(inactiveStatus==='مستقيل'&&dayKey(ts)>this._employmentStatusEffectiveDate(emp))continue;
-        normalized.workDate=shiftWorkDate(normalized,emp,ts)||dayKey(ts);
-        deviceRows.push({row:normalized,emp,ts,code:canonicalCode,workDate:normalized.workDate});
+        if(normalized.pairing==='sessions-v1'&&/^\d{4}-\d{2}-\d{2}$/.test(String(normalized.workDate||''))&&['CheckIn','CheckOut'].includes(String(normalized.action||''))){
+          // برنامج المزامنة الجديد قسّم البصمات لورديات وحدد اليوم والحضور/الانصراف: نثق فيه ولا نعيد التقسيم.
+        }else{
+          normalized.workDate=shiftWorkDate(normalized,emp,ts)||dayKey(ts);
+          deviceRows.push({row:normalized,emp,ts,code:canonicalCode,workDate:normalized.workDate});
+        }
       }
       accepted.push(normalized);
     }
@@ -36637,7 +36649,7 @@ const SabahHRSuite = {
           const nextKey=EgyptClock.addDays(dk,1);
           const nextSchedule=this._schedule(emp,nextKey);
           const winEnd=nextSchedule ? nextSchedule.inTs-bufferMs : schedule.inTs+86400000-bufferMs;
-          candidates=all.filter(a=>a.timestamp>=winStart&&a.timestamp<winEnd).sort((a,b)=>a.timestamp-b.timestamp);
+          candidates=all.filter(a=>this._trustedWd(a)?this._normDate(a.workDate)===dk:(a.timestamp>=winStart&&a.timestamp<winEnd)).sort((a,b)=>a.timestamp-b.timestamp);
           if(!candidates.length&&!approvedLeave)return;
           // Pair the first and last distinct punches for the scheduled shift.
           // Important midnight-shift case: if the only punch is at/near the official
@@ -36648,8 +36660,8 @@ const SabahHRSuite = {
             const only=candidates[0];
             const startDistance=Math.abs(only.timestamp-schedule.inTs);
             const endDistance=Math.abs(only.timestamp-schedule.outTs);
-            const isLikelyCheckout=endDistance<startDistance ||
-              (endDistance===startDistance && String(only.action||'')==='CheckOut');
+            const isLikelyCheckout=this._trustedWd(only)?String(only.action||'')==='CheckOut':(endDistance<startDistance ||
+              (endDistance===startDistance && String(only.action||'')==='CheckOut'));
             if(isLikelyCheckout)cout=only; else cin=only;
           }else if(candidates.length>1){
             cin=candidates[0]||null;
@@ -37141,6 +37153,10 @@ const SabahHRSuite = {
   },
   openPermitForm(id=''){if(!this._canEdit())return this._toast('⛔ لا توجد صلاحية','error');const old=this._data.permits.find(r=>String(r.id)===String(id))||{};this._openModal(id?'تعديل إذن':'إضافة إذن',`<form id="bhr-form"><div class="bhr-grid"><label class="bhr-field"><span>الموظف</span><select class="bhr-input" id="bhr-emp" required>${this._employeeOptions(old.code)}</select></label><label class="bhr-field"><span>النوع</span><input class="bhr-input" id="bhr-type" value="${this._esc(old.type||'شخصي')}"></label><label class="bhr-field"><span>التاريخ</span><input class="bhr-input" id="bhr-date" type="date" required value="${this._esc(old.date||old.dateKey||this._today())}"></label><label class="bhr-field"><span>وقت الخروج</span><input class="bhr-input" id="bhr-out" type="time" value="${this._esc(old.breakTime||'')}"></label><label class="bhr-field"><span>وقت الرجوع</span><input class="bhr-input" id="bhr-back" type="time" value="${this._esc(old.returnTime||'')}"></label><label class="bhr-field" style="grid-column:1/-1"><span>ملاحظة</span><input class="bhr-input" id="bhr-note" value="${this._esc(old.note||'')}"></label></div><div class="bhr-modal-actions"><button class="bhr-btn bhr-primary" type="submit">💾 حفظ</button></div></form>`);this._attachForm('bhr-form',()=>this._savePermit(id));},
   async _savePermit(id){const code=document.getElementById('bhr-emp')?.value,emp=this._employee(code),date=this._normDate(document.getElementById('bhr-date')?.value||this._today()),out=document.getElementById('bhr-out')?.value||'',back=document.getElementById('bhr-back')?.value||'';if(!emp||!out)return this._toast('اختر الموظف ووقت الخروج','error');const outTs=EgyptClock.localToTimestamp(date,out);let backTs=back?EgyptClock.localToTimestamp(date,back):0;if(!Number.isFinite(outTs))return this._toast('وقت الخروج غير صالح وفق توقيت مصر','error');if(back&&(!Number.isFinite(backTs)||backTs<=outTs))backTs=EgyptClock.localToTimestamp(EgyptClock.addDays(date,1),back);if(back&&!Number.isFinite(backTs))return this._toast('وقت الرجوع غير صالح وفق توقيت مصر','error');const durationMs=backTs?Math.max(0,backTs-outTs):0;const rec={code:emp.code,name:emp.name,type:String(document.getElementById('bhr-type')?.value||'شخصي'),date,dateKey:date,breakTime:out,breakTimestamp:outTs,returnTime:back,returnTimestamp:backTs,durationMs,status:backTs?'closed':'open',user:State.currentUser?.username||'-',note:String(document.getElementById('bhr-note')?.value||''),updatedAt:Date.now()};try{const ref=id?db.ref('sabahBreaks/'+id):db.ref('sabahBreaks').push();if(id)await ref.update(rec);else await ref.set(rec);if(backTs||id)await this._recalcPrayerPermitPenalty({...rec,id:ref.key});await this._auditBazar(id?'SabahPermitEdit':'SabahPermitAdd',emp.code,`${id?'تعديل إذن':'إضافة إذن'} — ${emp.name}`,{entityType:'إذن',entityId:id||ref.key,recordDate:date,permitType:rec.type,breakTime:out,returnTime:back,durationMs,status:rec.status});this.closeModal();this._toast('✅ تم حفظ الإذن','success');}catch(e){this._toast('❌ '+e.message,'error');}},
+  _trustedWd(a){
+    // سجل يحمل يوم وردية محدد من برنامج المزامنة الجديد أو من تعديل يدوي: ينسب لليوم ده مباشرة.
+    return /^\d{4}-\d{2}-\d{2}$/.test(String(a?.workDate||''))&&(a?.pairing==='sessions-v1'||a?.source==='manual'||a?.manualEdited===true);
+  },
   _attendanceRawEventsForShift(code,date,sourceRows){
     const wantedCode=String(code??'').trim(),day=this._normDate(date);
     if(!wantedCode||!/^\d{4}-\d{2}-\d{2}$/.test(day))return [];
@@ -37151,7 +37167,7 @@ const SabahHRSuite = {
       const bufferMs=3*60*60*1000,nextSchedule=this._schedule(emp,EgyptClock.addDays(day,1));
       const winStart=schedule.inTs-bufferMs;
       const winEnd=nextSchedule?nextSchedule.inTs-bufferMs:schedule.inTs+86400000-bufferMs;
-      return all.filter(a=>a.timestamp>=winStart&&a.timestamp<winEnd).sort((a,b)=>a.timestamp-b.timestamp);
+      return all.filter(a=>this._trustedWd(a)?this._normDate(a.workDate)===day:(a.timestamp>=winStart&&a.timestamp<winEnd)).sort((a,b)=>a.timestamp-b.timestamp);
     }
     return all.filter(a=>this._normDate(a.workDate||a.dateISO||a.date||this._dayKey(a.timestamp))===day).sort((a,b)=>a.timestamp-b.timestamp);
   },
