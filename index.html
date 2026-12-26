@@ -25216,13 +25216,28 @@ const TransferAnalytics = {
     const paths = movements.map(m => m.from+'→'+m.to);
     const pathCount = {};
     paths.forEach(p => pathCount[p]=(pathCount[p]||0)+1);
+    // إجمالي كمية الصنف لكل فرع (خرج منه / وصل له) من كل التحويلات
+    const sentByBranch = {}, recvByBranch = {};
+    movements.forEach(m => {
+      const q = getTransferItemQuantity(m);
+      sentByBranch[m.from] = (sentByBranch[m.from]||0) + q;
+      recvByBranch[m.to]   = (recvByBranch[m.to]||0) + q;
+    });
+    const qtyUnit = movements.every(m => parseFloat(m.kilo) > 0) ? 'كجم' : 'قطعة';
+    const fmtQty = n => (Math.round((Number(n)||0)*100)/100).toLocaleString('en-US');
     document.getElementById('analyticsMoveMap').innerHTML =
       Object.entries(pathCount).sort((a,b)=>b[1]-a[1]).map(([path,count]) => {
         const [f,t] = path.split('→');
-        return `<div style="background:rgba(215,25,45,0.1);border:1px solid rgba(215,25,45,0.25);border-radius:8px;padding:6px 12px;font-size:12px;display:flex;align-items:center;gap:6px">
-          <span style="color:#dc2626">${f}</span>
+        return `<div style="background:rgba(215,25,45,0.1);border:1px solid rgba(215,25,45,0.25);border-radius:8px;padding:6px 12px;font-size:12px;display:flex;align-items:center;gap:8px">
+          <div style="text-align:center">
+            <div style="color:#dc2626">${f}</div>
+            <div style="font-size:10px;color:#a1a1aa;margin-top:2px">إجمالي خرج: <b style="color:#dc2626">${fmtQty(sentByBranch[f])}</b> ${qtyUnit}</div>
+          </div>
           <span style="color:#71717a">→</span>
-          <span style="color:#15803d">${t}</span>
+          <div style="text-align:center">
+            <div style="color:#15803d">${t}</div>
+            <div style="font-size:10px;color:#a1a1aa;margin-top:2px">إجمالي وصل: <b style="color:#15803d">${fmtQty(recvByBranch[t])}</b> ${qtyUnit}</div>
+          </div>
           <span style="background:#d7192d;color:#fff;padding:1px 6px;border-radius:10px;font-size:11px;font-weight:700">${count}x</span>
         </div>`;
       }).join('');
