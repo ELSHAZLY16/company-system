@@ -23014,13 +23014,20 @@ const BazarHRSuite = {
     raw.forEach(a=>{
       const code=String(a.code||'').trim(),ts=Number(a.timestamp||0);
       if(!code||!Number.isFinite(ts)||ts<=0)return;
-      // One physical punch per employee/minute even if its action label differs.
-      const sig=code+'|'+Math.floor(ts/60000);
+      // Collapse duplicate same-direction records in one minute, but do not
+      // discard an explicit opposite-direction action from the same minute.
+      const sig=code+'|'+Math.floor(ts/60000)+'|'+String(a.action||'');
       if(seen.has(sig))return;seen.add(sig);
       const item={...a,code,timestamp:ts};
       if(!byCode.has(code))byCode.set(code,[]);
       byCode.get(code).push(item);
       const day=this._dayKey(ts);if(day)shiftDaysAround(day).forEach(k=>shiftCandidates.add(k));
+      // A synchronized session carries its authoritative shift date, which may
+      // differ from the calendar date of a post-midnight checkout.
+      if(this._trustedWd(item)){
+        const wd=this._normDate(item.workDate);
+        if(/^\d{4}-\d{2}-\d{2}$/.test(wd))shiftCandidates.add(wd);
+      }
     });
     // Approved leaves are part of the attendance calendar even when no physical punch exists.
     // They are derived from bazarLeaves and never create fake CheckIn/CheckOut events.
@@ -23042,7 +23049,16 @@ const BazarHRSuite = {
         if(!all.length&&!approvedLeave)return;
         const schedule=this._schedule(emp,dk);
         let candidates=[],cin=null,cout=null;
-        if(schedule){
+        // New sync records are authoritative: the engine has already assigned
+        // the correct shift date and CheckIn/CheckOut action from the device.
+        // Never infer their direction again from chronological first/last order.
+        const trustedCandidates=all.filter(a=>this._trustedWd(a)&&this._normDate(a.workDate)===dk)
+          .sort((a,b)=>a.timestamp-b.timestamp);
+        if(trustedCandidates.length){
+          candidates=trustedCandidates;
+          cin=candidates.find(a=>String(a.action||'')==='CheckIn')||null;
+          cout=[...candidates].reverse().find(a=>String(a.action||'')==='CheckOut')||null;
+        }else if(schedule){
           // Do not cap departure at official-out + 3 hours: employees may work
           // 12+ hours. The shift window ends shortly before the next official
           // shift starts, which also prevents tomorrow's arrival becoming
@@ -37711,21 +37727,47 @@ const SabahHRSuite = {
     let fromKey=valid(from)?String(from):'', toKey=valid(to)?String(to):''; if(fromKey&&toKey&&fromKey>toKey){ const t=fromKey; fromKey=toKey; toKey=t; }
     const inRange=k=>(!fromKey||k>=fromKey)&&(!toKey||k<=toKey);
     const empBy=new Map(this._employees().map(e=>[String(e.code).trim(),e]));
-    const stack={}, pairs=[];
+    const stack={}, pairs=[], trustedGroups=new Map();
     this._attendanceEvents().forEach(a=>{
       const code=String(a.code||'').trim(); if(!empBy.has(code)) return;
+      if(this._trustedWd(a)){
+        const wd=this._normDate(a.workDate);
+        if(!valid(wd)) return;
+        const key=code+'|'+wd;
+        if(!trustedGroups.has(key))trustedGroups.set(key,{code,workDate:wd,events:[]});
+        trustedGroups.get(key).events.push(a);
+        return;
+      }
       if(a.action==='CheckIn'){ (stack[code]=stack[code]||[]).push({code,cin:a,cout:null}); }
       else if(a.action==='CheckOut'){ const arr=stack[code]; if(arr&&arr.length){ const last=arr[arr.length-1]; if(!last.cout){ last.cout=a; pairs.push(last); arr.pop(); } } }
     });
+    // Preserve the synchronized engine's explicit actions and workDate.
+    trustedGroups.forEach(g=>{
+      g.events.sort((a,b)=>a.timestamp-b.timestamp);
+      const cin=g.events.find(a=>String(a.action||'')==='CheckIn')||null;
+      const cout=[...g.events].reverse().find(a=>String(a.action||'')==='CheckOut')||null;
+      pairs.push({code:g.code,cin,cout,trustedEvents:g.events,workDate:g.workDate});
+    });
     Object.values(stack).forEach(list=>{ const last=list[list.length-1]; if(last) pairs.push(last); });
     const groups=new Map();
-    pairs.forEach(pr=>{ const ts=(pr.cin||pr.cout).timestamp, dk=this._dayKey(ts); if(!dk||!inRange(dk)) return; const k=pr.code+'|'+dk; if(!groups.has(k)) groups.set(k,{code:pr.code,date:dk,pairs:[]}); groups.get(k).pairs.push(pr); });
+    pairs.forEach(pr=>{
+      const base=pr.cin||pr.cout;
+      const ts=base?.timestamp;
+      const dk=valid(pr.workDate)?pr.workDate:(this._trustedWd(base)?this._normDate(base.workDate):this._dayKey(ts));
+      if(!dk||!inRange(dk)) return;
+      const k=pr.code+'|'+dk;
+      if(!groups.has(k)) groups.set(k,{code:pr.code,date:dk,pairs:[]});
+      groups.get(k).pairs.push(pr);
+    });
     (Array.isArray(this._data.leaves)?this._data.leaves:[]).forEach(l=>{ if(String(l?.status||'')!=='موافق') return; const dk=this._leaveDateKey(l), code=String(l.code||'').trim(); if(!valid(dk)||!inRange(dk)||!empBy.has(code)) return; const k=code+'|'+dk; if(!groups.has(k)) groups.set(k,{code,date:dk,pairs:[]}); });
     const rows=[];
     groups.forEach(g=>{
       const emp=empBy.get(g.code), dk=g.date, schedule=this._schedule(emp,dk), approvedLeave=this._approvedBazarLeave(g.code,dk);
       g.pairs.sort((a,b)=>(a.cin||a.cout).timestamp-(b.cin||b.cout).timestamp);
-      const events=[]; g.pairs.forEach(p=>{ if(p.cin) events.push(p.cin); if(p.cout) events.push(p.cout); });
+      const events=[]; g.pairs.forEach(p=>{
+        if(Array.isArray(p.trustedEvents)) events.push(...p.trustedEvents);
+        else { if(p.cin) events.push(p.cin); if(p.cout) events.push(p.cout); }
+      });
       if(!g.pairs.length){
         if(!approvedLeave) return;
         const leaveMinutes=Math.max(0,Number(schedule?.officialMin)||Math.round(this._dailyHoursForPenalty(emp,dk)*60));
